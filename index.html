@@ -1,0 +1,507 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>غرفة التداول</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
+<script src="engine.js"></script>
+<style>
+/* Layout: trading floor — CEO office over a central board, analyst offices on both sides. Always dark. */
+:root{
+  --bg:#05070c; --room:rgba(14,18,27,.82); --room-solid:#0e121b; --tint:rgba(255,255,255,.035); --line:rgba(255,255,255,.07);
+  --grid:rgba(255,255,255,.03);
+  --text:#eef2f8; --muted:#8a94a6; --faint:#566074;
+  --long:#16d39a; --long-bg:rgba(22,211,154,.11); --short:#ff4d6a; --short-bg:rgba(255,77,106,.11);
+  --flat:#8a94a6; --flat-bg:rgba(138,148,166,.11); --entry:#5b8cff; --entry-bg:rgba(91,140,255,.12);
+  --accent:#5b8cff; --accent2:#8b6cff; --work:#f2b84b; --ema50:#f2b84b; --ema200:#a98bff;
+  --c-data:#38c6f4; --c-tech:#f2b84b; --c-deriv:#a98bff; --c-risk:#ff7a59; --c-ceo:#5b8cff;
+  --sans:"IBM Plex Sans Arabic",system-ui,sans-serif; --mono:"JetBrains Mono",ui-monospace,Consolas,monospace;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{font-family:var(--sans);font-size:14px;line-height:1.5;color:var(--text);min-height:100vh;
+  background:radial-gradient(1000px 520px at 50% -12%,rgba(91,140,255,.14),transparent 62%),
+             radial-gradient(600px 400px at 100% 30%,rgba(139,108,255,.06),transparent 60%),
+             radial-gradient(600px 400px at 0% 60%,rgba(56,198,244,.05),transparent 60%),var(--bg);
+  background-attachment:fixed}
+.num{font-family:var(--mono);font-variant-numeric:tabular-nums;direction:ltr;unicode-bidi:isolate}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.up{color:var(--long)} .down{color:var(--short)}
+
+/* top bar */
+.top{position:sticky;top:0;z-index:30;display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;
+  padding:10px max(16px,env(safe-area-inset-left,0px)) 10px max(16px,env(safe-area-inset-right,0px));
+  background:rgba(5,7,12,.75);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:10px}
+.logo{width:32px;height:32px;border-radius:9px;display:grid;place-items:center;background:linear-gradient(135deg,var(--accent),var(--accent2));box-shadow:0 4px 18px rgba(91,140,255,.35)}
+.logo svg{width:18px;height:18px}
+.brand b{display:block;font-size:16px;line-height:1.2}
+.brand span{font-size:12px;color:var(--muted)}
+.tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-inline-start:auto}
+.tools input[type=text]{width:150px;background:var(--tint);border:1px solid var(--line);border-radius:9px;padding:6px 10px;direction:ltr;text-align:left;text-transform:uppercase}
+.btn{background:var(--tint);border:1px solid var(--line);border-radius:9px;padding:6px 12px;font-weight:500}
+.btn:hover{background:rgba(255,255,255,.07)}
+.btn.primary{background:linear-gradient(135deg,var(--accent),var(--accent2));border:0;color:#fff;font-weight:600;box-shadow:0 4px 16px rgba(91,140,255,.3)}
+.btn:disabled{opacity:.55;cursor:wait}
+.clock{display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--muted)}
+.clock i{width:7px;height:7px;border-radius:50%;background:var(--long)}
+.clock.busy i{background:var(--work)}
+.clock label{display:flex;align-items:center;gap:5px;cursor:pointer}
+
+/* coin strip */
+.coins{display:flex;gap:8px;overflow-x:auto;padding:12px max(16px,env(safe-area-inset-left,0px)) 4px max(16px,env(safe-area-inset-right,0px));max-width:1640px;margin:0 auto;scrollbar-width:thin}
+.coin{flex:0 0 auto;display:flex;align-items:center;gap:10px;padding:7px 8px 7px 12px;border-radius:11px;background:var(--room);border:1px solid var(--line);position:relative}
+.coin.on{border-color:rgba(91,140,255,.55);box-shadow:0 0 0 3px rgba(91,140,255,.12)}
+.coin .s{font-weight:700;direction:ltr}
+.coin .s small{color:var(--faint);font-weight:400}
+.coin .p{font-size:12.5px}
+.coin .c{font-size:11.5px}
+.coin .x{border:0;background:none;color:var(--faint);padding:0 4px;font-size:15px;line-height:1}
+.coin .x:hover{color:var(--text)}
+.tag{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:600;padding:2px 9px;border-radius:6px;white-space:nowrap}
+.tag.LONG{background:var(--long-bg);color:var(--long)} .tag.SHORT{background:var(--short-bg);color:var(--short)} .tag.NOTRADE{background:var(--flat-bg);color:var(--flat)}
+
+/* floor */
+.floor{display:grid;gap:14px;max-width:1640px;margin:0 auto;
+  padding:12px max(16px,env(safe-area-inset-left,0px)) 28px max(16px,env(safe-area-inset-right,0px));
+  grid-template-columns:300px minmax(0,1fr) 300px;grid-template-areas:"wa ceo wb" "wa board wb"}
+.wing{display:flex;flex-direction:column;gap:14px;min-width:0}
+.wa{grid-area:wa} .wb{grid-area:wb}
+@media (max-width:1240px){.floor{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-areas:"ceo ceo" "board board" "wa wb"}}
+@media (max-width:760px){.floor{grid-template-columns:minmax(0,1fr);grid-template-areas:"ceo" "board" "wa" "wb"}}
+
+/* office */
+.office{--c:var(--accent);position:relative;background:var(--room);border:1px solid var(--line);border-radius:16px;overflow:hidden;
+  backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:inset 0 1px 0 rgba(255,255,255,.04),0 10px 30px rgba(0,0,0,.25);min-width:0}
+.office::before{content:"";position:absolute;inset:0 0 auto;height:3px;background:var(--c);opacity:.85}
+.office.working{border-color:rgba(242,184,75,.35)}
+.office.veto{border-color:rgba(255,77,106,.45)}
+.plate{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 14px;border-bottom:1px solid var(--line);font-size:11.5px;color:var(--muted)}
+.plate .room{display:flex;align-items:center;gap:7px;letter-spacing:.02em}
+.plate .room b{color:var(--text);font-weight:600;font-size:12px}
+.plate .rno{font-family:var(--mono);color:var(--faint)}
+.status{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:600;padding:2px 9px;border-radius:999px;background:var(--flat-bg);color:var(--flat)}
+.status i{width:6px;height:6px;border-radius:50%;background:currentColor}
+.status.working{background:rgba(242,184,75,.12);color:var(--work)}
+.status.done{background:var(--long-bg);color:var(--long)}
+.status.veto{background:var(--short-bg);color:var(--short)}
+.who{display:flex;align-items:center;gap:12px;padding:14px 14px 10px}
+.avatar{position:relative;width:46px;height:46px;flex:0 0 auto;border-radius:50%;display:grid;place-items:center;
+  background:radial-gradient(circle at 50% 35%,color-mix(in srgb,var(--c) 35%,transparent),color-mix(in srgb,var(--c) 10%,transparent));
+  border:1.5px solid color-mix(in srgb,var(--c) 60%,transparent)}
+.avatar svg.p{width:28px;height:28px;color:color-mix(in srgb,var(--c) 80%,white)}
+.avatar .badge{position:absolute;bottom:-3px;left:-3px;width:20px;height:20px;border-radius:7px;background:var(--room-solid);border:1px solid var(--line);display:grid;place-items:center;color:var(--c)}
+.avatar .badge svg{width:12px;height:12px}
+.office.working .avatar{animation:breathe 1.4s ease-in-out infinite}
+.who .n{font-weight:700;font-size:14.5px;line-height:1.25}
+.who .t{font-size:12px;color:var(--muted)}
+.job{margin:0 14px 10px;font-size:12px;color:var(--muted);line-height:1.45}
+.desk{margin:0 10px 10px;border-radius:11px;background:rgba(0,0,0,.25);border:1px solid var(--line);padding:10px 12px;min-height:84px}
+.desk .h{display:flex;justify-content:space-between;align-items:center;font-size:11px;color:var(--faint);margin-bottom:6px;letter-spacing:.03em}
+.log{list-style:none;margin:0;padding:0;font-size:12.5px;display:flex;flex-direction:column;gap:4px}
+.log li{display:flex;gap:7px;align-items:flex-start}
+.log li::before{content:"›";color:var(--c);font-family:var(--mono);line-height:1.45}
+.log li.pending{color:var(--faint)}
+.typing{display:inline-flex;gap:3px;vertical-align:middle}
+.typing i{width:4px;height:4px;border-radius:50%;background:var(--work);animation:blink 1s infinite}
+.typing i:nth-child(2){animation-delay:.15s} .typing i:nth-child(3){animation-delay:.3s}
+.out{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;border-top:1px solid var(--line);background:rgba(255,255,255,.015)}
+.out .lbl{font-size:11.5px;color:var(--muted)}
+.meter{position:relative;flex:1;height:5px;border-radius:3px;background:linear-gradient(90deg,rgba(255,77,106,.35),rgba(255,255,255,.06) 50%,rgba(22,211,154,.35))}
+.meter::after{content:"";position:absolute;left:50%;top:-2px;bottom:-2px;width:1px;background:var(--faint)}
+.meter i{position:absolute;top:-4px;width:13px;height:13px;border-radius:50%;border:2px solid var(--room-solid);transform:translateX(-50%);transition:left .6s cubic-bezier(.2,.8,.2,1)}
+.mrow{display:flex;align-items:center;gap:8px;flex:1;direction:ltr}
+.mrow small{font-size:10.5px;color:var(--faint)}
+
+/* CEO office */
+.ceo{grid-area:ceo;--c:var(--c-ceo)}
+.ceo::before{height:3px;background:linear-gradient(90deg,var(--accent),var(--accent2))}
+.ceo .inner{display:grid;grid-template-columns:auto minmax(0,1fr) minmax(0,1.1fr);gap:14px;align-items:stretch;padding:12px 14px 14px}
+@media (max-width:900px){.ceo .inner{grid-template-columns:minmax(0,1fr)}}
+.ceo .who{padding:4px 0}
+.ceo .avatar{width:56px;height:56px}
+.ceo .avatar svg.p{width:34px;height:34px}
+.votes{display:flex;flex-direction:column;gap:7px;justify-content:center}
+.vote{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;font-size:12.5px}
+.vote .bar{grid-column:1/-1;height:5px;border-radius:3px;background:var(--tint);position:relative;overflow:hidden;direction:ltr}
+.vote .bar i{position:absolute;top:0;bottom:0;transition:all .6s cubic-bezier(.2,.8,.2,1)}
+.memo{border-radius:12px;background:rgba(0,0,0,.25);border:1px solid var(--line);padding:10px 14px;display:flex;flex-direction:column;gap:6px;justify-content:center}
+.memo .h{font-size:11px;color:var(--faint);letter-spacing:.03em}
+.memo .d{display:flex;align-items:center;gap:10px;font-size:20px;font-weight:700}
+.memo p{margin:0;font-size:12.5px;color:var(--muted)}
+
+/* board */
+.board{grid-area:board;position:relative;border-radius:20px;padding:1px;min-width:0;
+  background:linear-gradient(160deg,rgba(91,140,255,.45),rgba(139,108,255,.15) 40%,rgba(255,255,255,.05) 70%,rgba(91,140,255,.25))}
+.screen{border-radius:19px;background:linear-gradient(180deg,#0b0f18,#080b12);overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.05)}
+.board.flash .screen{animation:flash 1s ease-out}
+.bh{display:flex;flex-wrap:wrap;align-items:center;gap:10px 24px;padding:14px 18px;border-bottom:1px solid var(--line)}
+.bh .live{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:700;letter-spacing:.08em;color:var(--short);font-family:var(--mono)}
+.bh .live i{width:7px;height:7px;border-radius:50%;background:var(--short);animation:blink 1.6s infinite}
+.pair{font-size:22px;font-weight:700;direction:ltr}
+.pair small{font-size:13px;color:var(--muted);font-weight:400}
+.lp{font-size:24px;font-weight:600}
+.kv{display:flex;flex-direction:column;font-size:11.5px;color:var(--muted)}
+.kv b{font-size:13.5px;color:var(--text);font-weight:500}
+.tf{display:flex;gap:2px;background:var(--tint);border:1px solid var(--line);border-radius:9px;padding:2px;margin-inline-start:auto}
+.tf button{border:0;background:none;padding:4px 12px;border-radius:7px;font-size:12px;color:var(--muted);font-family:var(--mono)}
+.tf button.on{background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff}
+.signal{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;padding:16px 18px;border-bottom:1px solid var(--line)}
+.signal.LONG{background:radial-gradient(80% 160% at 100% 0%,rgba(22,211,154,.16),transparent 60%)}
+.signal.SHORT{background:radial-gradient(80% 160% at 100% 0%,rgba(255,77,106,.16),transparent 60%)}
+.sigbig{display:flex;align-items:center;gap:14px}
+.sigbig .ic{width:52px;height:52px;border-radius:14px;display:grid;place-items:center;background:var(--flat)}
+.sigbig .ic svg{width:30px;height:30px;stroke:#05070c}
+.LONG .sigbig .ic{background:var(--long);box-shadow:0 8px 26px rgba(22,211,154,.4)}
+.SHORT .sigbig .ic{background:var(--short);box-shadow:0 8px 26px rgba(255,77,106,.4)}
+.sigbig .w{font-size:34px;font-weight:700;line-height:1.1}
+.LONG .sigbig .w{color:var(--long);text-shadow:0 0 30px rgba(22,211,154,.4)}
+.SHORT .sigbig .w{color:var(--short);text-shadow:0 0 30px rgba(255,77,106,.4)}
+.NOTRADE .sigbig .w{color:var(--flat)}
+.sigbig .en{font-family:var(--mono);font-size:13px;color:var(--muted);letter-spacing:.1em}
+.strength{display:flex;align-items:center;gap:10px;font-size:12px;color:var(--muted)}
+.bars{display:flex;gap:3px}
+.bars i{width:18px;height:6px;border-radius:3px;background:rgba(255,255,255,.08)}
+.LONG .bars i.f{background:var(--long)} .SHORT .bars i.f{background:var(--short)} .NOTRADE .bars i.f{background:var(--flat)}
+.facts{display:flex;gap:18px;margin-inline-start:auto}
+.chartwrap{position:relative;height:440px}
+@media (max-width:760px){.chartwrap{height:330px}}
+#chart{position:absolute;inset:0}
+.chartmsg{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);font-size:13px;pointer-events:none}
+.levels{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;padding:14px;border-top:1px solid var(--line)}
+@media (max-width:1000px){.levels{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.lvl{border-radius:12px;padding:10px 12px;background:var(--tint);border:1px solid var(--line);min-width:0}
+.lvl small{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--muted)}
+.lvl small i{width:8px;height:8px;border-radius:2px;background:currentColor}
+.lvl b{display:block;font-size:16px;margin:3px 0 1px;overflow-wrap:anywhere}
+.lvl span{font-size:11px;color:var(--muted)}
+.lvl.sl{background:var(--short-bg);border-color:rgba(255,77,106,.2)} .lvl.sl small{color:var(--short)} .lvl.sl b{color:var(--short)}
+.lvl.en,.lvl.zn{background:var(--entry-bg);border-color:rgba(91,140,255,.22)} .lvl.en small,.lvl.zn small{color:var(--entry)} .lvl.en b{color:var(--entry)}
+.lvl.zn b{font-size:13.5px;color:var(--text)}
+.lvl.tp{background:var(--long-bg);border-color:rgba(22,211,154,.18)} .lvl.tp small{color:var(--long)} .lvl.tp b{color:var(--long)}
+.nolevels{margin:14px;padding:14px;border-radius:12px;background:var(--flat-bg);color:var(--muted);text-align:center}
+.bf{display:flex;flex-wrap:wrap;gap:8px 22px;padding:12px 18px;border-top:1px solid var(--line);font-size:12px;color:var(--muted);background:rgba(255,255,255,.012)}
+.bf b{color:var(--text);font-weight:600}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;margin-inline-start:auto}
+.legend span{display:inline-flex;align-items:center;gap:5px}
+.legend i{width:13px;border-top:2px dashed currentColor}
+.legend i.solid{border-top-style:solid}
+.err{padding:18px;color:var(--short)}
+.foot{max-width:1640px;margin:0 auto;padding:0 16px 24px;text-align:center;font-size:12px;color:var(--faint)}
+
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.25}}
+@keyframes breathe{0%,100%{box-shadow:0 0 0 0 rgba(242,184,75,.35)}50%{box-shadow:0 0 0 6px rgba(242,184,75,0)}}
+@keyframes flash{0%{box-shadow:0 0 0 2px rgba(91,140,255,.6),0 20px 60px rgba(0,0,0,.45)}100%{box-shadow:0 20px 60px rgba(0,0,0,.45)}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+::-webkit-scrollbar{height:8px;width:8px} ::-webkit-scrollbar-thumb{background:rgba(255,255,255,.1);border-radius:8px} ::-webkit-scrollbar-track{background:transparent}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"><path d="M5 18V9M12 18V5M19 18v-6"/></svg></div>
+    <div><b>غرفة التداول</b><span>شركة تحليل عقود Binance الآجلة</span></div>
+  </div>
+  <div class="tools">
+    <form id="addForm" style="display:flex;gap:6px">
+      <input type="text" id="addSym" placeholder="SOLUSDT" aria-label="أضف عملة" autocomplete="off" spellcheck="false">
+      <button class="btn" type="submit">أضف عملة</button>
+    </form>
+    <div class="clock" id="clock"><i></i><span id="status">جاري التحميل…</span>
+      <label><input type="checkbox" id="auto" checked> تحديث كل دقيقة</label></div>
+    <button class="btn primary" id="go">ابدأ الاجتماع</button>
+  </div>
+</header>
+
+<nav class="coins" id="coins" aria-label="العملات"></nav>
+
+<main class="floor">
+  <section class="office ceo" id="o-ceo"></section>
+
+  <div class="wing wa">
+    <section class="office" id="o-data" style="--c:var(--c-data)"></section>
+    <section class="office" id="o-tech" style="--c:var(--c-tech)"></section>
+  </div>
+
+  <section class="board" id="board">
+    <div class="screen">
+      <div class="bh" id="bh"></div>
+      <div class="signal" id="signal"></div>
+      <div class="chartwrap" dir="ltr"><div id="chart"></div><div class="chartmsg" id="chartmsg">جاري تحميل الشارت…</div></div>
+      <div id="levels"></div>
+      <div class="bf" id="bf"></div>
+    </div>
+  </section>
+
+  <div class="wing wb">
+    <section class="office" id="o-deriv" style="--c:var(--c-deriv)"></section>
+    <section class="office" id="o-risk" style="--c:var(--c-risk)"></section>
+  </div>
+</main>
+<div class="foot">تحليل آلي بقواعد فنية ثابتة، وليس نصيحة مالية. العقود الآجلة بالرافعة قد تخسرك رأس مالك كاملاً — التزم بوقف الخسارة.</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const ACTION = {LONG:"شراء", SHORT:"بيع", "NO TRADE":"لا صفقة"};
+const ACTION_EN = {LONG:"LONG", SHORT:"SHORT", "NO TRADE":"WAIT"};
+const cls = a => a === "NO TRADE" ? "NOTRADE" : a;
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const decimals = p => p>=1000?1 : p>=100?2 : p>=10?3 : p>=1?4 : p>=0.01?5 : 7;
+const fmt = (p, ref) => p==null ? "—" : p.toLocaleString("en-US",{minimumFractionDigits:decimals(ref??p),maximumFractionDigits:decimals(ref??p)});
+const pct = (x,d=2) => x==null ? "—" : (x*100).toFixed(d)+"%";
+const sgn = (x,d=2) => (x>0?"+":"")+x.toFixed(d);
+const big = v => v>=1e9 ? (v/1e9).toFixed(2)+"B" : v>=1e6 ? (v/1e6).toFixed(1)+"M" : v.toFixed(0);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+const I = {
+  person:'<svg class="p" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="8" r="4.2"/><path d="M3.5 21c.9-4.4 4.3-7 8.5-7s7.6 2.6 8.5 7z"/></svg>',
+  up:'<svg viewBox="0 0 24 24" fill="none" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>',
+  down:'<svg viewBox="0 0 24 24" fill="none" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12l7 7 7-7"/></svg>',
+  wait:'<svg viewBox="0 0 24 24" fill="none" stroke-width="2.6" stroke-linecap="round"><path d="M7 12h10"/></svg>',
+  data:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6"/></svg>',
+  tech:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-8"/></svg>',
+  deriv:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 3v18M5 8h14M3 15l2-7 2 7M17 15l2-7 2 7"/></svg>',
+  risk:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/></svg>',
+  ceo:'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 8l4.5 3L12 4l4.5 7L21 8l-2 11H5z"/></svg>',
+};
+
+/* The staff. Names are fictional; each office maps to one agent in firm/agents.py */
+const STAFF = {
+  data:  {room:"مكتب البيانات", no:"101", name:"نواف", title:"مسؤول البيانات", icon:I.data,
+          job:"يسحب كل 60 ثانية شموع الساعة و4 ساعات، والتمويل، والعقود المفتوحة، ونسبة اللونق للشورت من Binance ويوزعها على الفريق.",
+          steps:["سحب 300 شمعة ساعة","سحب 300 شمعة 4 ساعات","قراءة الـFunding","قراءة العقود المفتوحة","قراءة نسبة Long/Short"]},
+  tech:  {room:"مكتب التحليل الفني", no:"102", name:"سارة", title:"المحللة الفنية", icon:I.tech,
+          job:"تقرأ الترند على 4 ساعات (EMA 50/200 و MACD) وتحدد التوقيت على الساعة (RSI و EMA20).",
+          steps:["حساب EMA 50 و 200","حساب MACD","حساب RSI","مقارنة السعر بـ EMA20"]},
+  deriv: {room:"مكتب العقود", no:"103", name:"فيصل", title:"محلل المشتقات", icon:I.deriv,
+          job:"يراقب ازدحام المتداولين: نسبة التمويل، تدفق الأموال في العقود المفتوحة، وهل الأغلبية لونق أو شورت.",
+          steps:["تحليل الـFunding","تتبع العقود المفتوحة","قياس ازدحام المراكز"]},
+  risk:  {room:"مكتب إدارة المخاطر", no:"104", name:"ريم", title:"مديرة المخاطر", icon:I.risk,
+          job:"تحدد وقف الخسارة وحجم الصفقة، ولها حق الفيتو إذا السوق متذبذب أو خطر.",
+          steps:["قياس التذبذب (ATR)","حساب وقف الخسارة","حساب حجم المركز","فحص شروط الفيتو"]},
+  ceo:   {room:"المكتب التنفيذي", no:"200", name:"خالد", title:"المدير التنفيذي (CEO)", icon:I.ceo},
+};
+
+const DEFAULT = ["BTCUSDT","ETHUSDT","SOLUSDT","BNBUSDT","XRPUSDT","DOGEUSDT"];
+let symbols = DEFAULT.slice(), data = {}, active = null, tf = "1h", timer = null, phase = {}; // phase[office] = idle|working|done|veto
+try{ const s = JSON.parse(localStorage.getItem("watch")||"null"); if(Array.isArray(s) && s.length) symbols = s; }catch(e){}
+try{ active = localStorage.getItem("active"); }catch(e){}
+const save = () => { try{ localStorage.setItem("watch", JSON.stringify(symbols)); localStorage.setItem("active", active||""); }catch(e){} };
+
+/* ---------- coin strip ---------- */
+function renderCoins(){
+  $("coins").innerHTML = symbols.map(s => {
+    const r = data[s], base = s.replace(/USDT$/,"");
+    let p = "", c = "", tag = '<span class="tag NOTRADE">…</span>';
+    if(r && r.error) tag = '<span class="tag SHORT">خطأ</span>';
+    else if(r){ p = fmt(r.price); const ch = r.t24.chg; c = `<span class="num ${ch>=0?"up":"down"}">${sgn(ch)}%</span>`;
+      tag = `<span class="tag ${cls(r.action)}">${ACTION[r.action]}</span>`; }
+    return `<div class="coin ${s===active?"on":""}" data-s="${esc(s)}" role="button" tabindex="0">
+      <div><div class="s">${esc(base)}<small>/USDT</small></div><div class="p num">${p} ${c}</div></div>${tag}
+      <button class="x" data-x="${esc(s)}" aria-label="إزالة ${esc(s)}">×</button></div>`;
+  }).join("");
+}
+$("coins").addEventListener("click", e => {
+  const x = e.target.closest("[data-x]");
+  if(x){ symbols = symbols.filter(s => s !== x.dataset.x); delete data[x.dataset.x]; if(active === x.dataset.x) active = symbols[0]; save(); renderAll(); return; }
+  const c = e.target.closest(".coin"); if(c){ active = c.dataset.s; save(); renderAll(); }
+});
+$("coins").addEventListener("keydown", e => { if(e.key==="Enter"){ const c=e.target.closest(".coin"); if(c){ active=c.dataset.s; save(); renderAll(); } } });
+$("addForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  let s = $("addSym").value.trim().toUpperCase().replace(/[^A-Z0-9]/g,""); if(!s) return;
+  if(!s.endsWith("USDT")) s += "USDT"; $("addSym").value = "";
+  if(!symbols.includes(s)) symbols.push(s); active = s; save();
+  await meeting([s]);
+});
+
+/* ---------- offices ---------- */
+const STATUS = {idle:["في المكتب","idle"], working:["يشتغل","working"], done:["خلّص","done"], veto:["فيتو","veto"]};
+function statusPill(ph){ const [t,c] = STATUS[ph||"idle"]; return `<span class="status ${c}"><i></i>${t}${ph==="working"?' <span class="typing"><i></i><i></i><i></i></span>':""}</span>`; }
+function plate(k, ph){ const s = STAFF[k]; return `<div class="plate"><span class="room"><b>${s.room}</b><span class="rno">#${s.no}</span></span>${statusPill(ph)}</div>`; }
+function who(k){ const s = STAFF[k]; return `<div class="who"><div class="avatar">${I.person}<span class="badge">${s.icon}</span></div><div><div class="n">${s.name}</div><div class="t">${s.title}</div></div></div>`; }
+function meter(score){
+  const col = score>0.1 ? "var(--long)" : score<-0.1 ? "var(--short)" : "var(--flat)";
+  return `<div class="mrow"><small>بيع</small><div class="meter"><i style="left:${50+score*50}%;background:${col}"></i></div><small>شراء</small></div>`;
+}
+const lean = s => s>0.1 ? '<span class="tag LONG">يميل للشراء</span>' : s<-0.1 ? '<span class="tag SHORT">يميل للبيع</span>' : '<span class="tag NOTRADE">محايد</span>';
+const logList = items => `<ul class="log">${items.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`;
+const pendingList = steps => `<ul class="log">${steps.map(x=>`<li class="pending">${esc(x)}…</li>`).join("")}</ul>`;
+
+function office(k, r){
+  const ph = phase[k] || "idle", s = STAFF[k], el = $("o-"+k);
+  el.className = "office" + (ph==="working" ? " working" : ph==="veto" ? " veto" : "");
+  let deskTitle = "على المكتب", deskBody, out = "";
+  if(ph === "working" || !r || r.error){
+    deskTitle = ph==="working" ? "يشتغل الحين على" : "المهام";
+    deskBody = r && r.error && ph!=="working" ? `<div class="err" style="padding:0">${esc(r.error)}</div>` : pendingList(s.steps);
+  } else if(k === "data"){
+    const d = r.desk;
+    deskTitle = "البيانات اللي سحبها";
+    deskBody = logList([`${d.candles_1h} شمعة ساعة + ${d.candles_4h} شمعة 4 ساعات`, `Funding: ${pct(d.funding,4)}`,
+      `العقود المفتوحة 24س: ${pct(d.oi_change,1)}`, `Long/Short: ${d.ls_ratio!=null?d.ls_ratio.toFixed(2):"—"}`]);
+    out = `<div class="out"><span class="lbl">سلّم البيانات للفريق</span><span class="tag LONG">جاهزة</span></div>`;
+  } else if(k === "tech" || k === "deriv"){
+    const o = r.opinions[k==="tech"?0:1];
+    deskTitle = "التقرير"; deskBody = logList(o.reasons);
+    out = `<div class="out">${meter(o.score)}${lean(o.score)}</div>`;
+  } else if(k === "risk"){
+    deskTitle = "تقرير المخاطر"; deskBody = logList([...r.risk.reasons.slice(0,-1), `التذبذب بالساعة: ${pct(r.risk.atr_pct)}`]);
+    out = `<div class="out"><span class="lbl">القرار</span>${r.risk.veto ? '<span class="tag SHORT">فيتو — ممنوع الدخول</span>' : '<span class="tag LONG">موافقة</span>'}</div>`;
+  }
+  el.innerHTML = plate(k, ph) + who(k) + `<p class="job">${s.job}</p>` +
+    `<div class="desk"><div class="h"><span>${deskTitle}</span><span class="num">${r && !r.error ? esc(r.symbol) : ""}</span></div>${deskBody}</div>` + out;
+}
+
+function ceoOffice(r){
+  const ph = phase.ceo || "idle", el = $("o-ceo");
+  el.className = "office ceo" + (ph==="working" ? " working" : "");
+  let votes, memo;
+  if(ph === "working" || !r || r.error){
+    votes = `<div class="vote"><span>ينتظر تقارير الفريق</span><span class="num"></span></div>` +
+      ["المحلل الفني","محلل العقود"].map(n=>`<div class="vote"><span>${n}</span><span class="num">—</span><div class="bar"></div></div>`).join("");
+    memo = `<div class="memo"><div class="h">قرار المدير</div><div class="d" style="color:var(--muted)">${ph==="working" ? 'يجمع الأصوات <span class="typing"><i></i><i></i><i></i></span>' : "—"}</div><p>القرار يطلع بعد ما يخلص كل الفريق.</p></div>`;
+  } else {
+    votes = r.opinions.map(o => {
+      const w = CFG.WEIGHTS[o.role], v = w*o.score, col = v>0 ? "var(--long)" : "var(--short)";
+      const left = v>=0 ? 50 : 50 + v*50, width = Math.abs(v)*50;
+      return `<div class="vote"><span>${o.role} <span style="color:var(--faint)">×${Math.round(w*100)}%</span></span><span class="num ${v>=0?"up":"down"}">${sgn(v)}</span>
+        <div class="bar"><i style="left:${left}%;width:${width}%;background:${col}"></i></div></div>`;
+    }).join("") + `<div class="vote" style="font-weight:600"><span>المجموع (حد الدخول ±${CFG.ENTRY_THRESHOLD})</span><span class="num ${r.score>=0?"up":"down"}">${sgn(r.score)}</span></div>`;
+    const why = r.risk.veto ? "إدارة المخاطر استخدمت الفيتو، فما فيه دخول." :
+      r.action==="NO TRADE" ? "المجموع ما وصل حد الدخول أو المحللين مختلفين — ننتظر." :
+      `الفريق متفق والمجموع تجاوز الحد، وإدارة المخاطر وافقت.`;
+    const ic = r.action==="LONG" ? I.up : r.action==="SHORT" ? I.down : I.wait;
+    const col = r.action==="LONG" ? "var(--long)" : r.action==="SHORT" ? "var(--short)" : "var(--flat)";
+    memo = `<div class="memo"><div class="h">قرار المدير — ${esc(r.symbol)}</div>
+      <div class="d" style="color:${col}"><span style="display:grid;place-items:center;width:30px;height:30px;border-radius:9px;background:${col}">${ic.replace('<svg','<svg style="width:18px;height:18px;stroke:#05070c"')}</span>${ACTION[r.action]} <span class="num" style="font-size:13px;color:var(--muted)">${ACTION_EN[r.action]}</span></div>
+      <p>${why}</p></div>`;
+  }
+  el.innerHTML = plate("ceo", ph) + `<div class="inner">${who("ceo")}<div class="votes">${votes}</div>${memo}</div>`;
+}
+
+/* ---------- board ---------- */
+let chart=null, cs=null, vs=null, e50s=null, e200s=null, plines=[];
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+function buildChart(){
+  if(!window.LightweightCharts){ $("chartmsg").textContent = "تعذّر تحميل مكتبة الشارت — تأكد من الإنترنت"; return; }
+  const LC = LightweightCharts;
+  chart = LC.createChart($("chart"), {
+    autoSize:true,
+    layout:{background:{type:"solid", color:"transparent"}, textColor:css("--muted"), fontFamily:"JetBrains Mono, monospace", fontSize:11},
+    grid:{vertLines:{color:css("--grid")}, horzLines:{color:css("--grid")}},
+    rightPriceScale:{borderColor:css("--line"), scaleMargins:{top:0.08, bottom:0.2}},
+    timeScale:{borderColor:css("--line"), timeVisible:true, secondsVisible:false, rightOffset:6},
+    crosshair:{mode:LC.CrosshairMode.Normal}, localization:{locale:"en-US"},
+  });
+  vs = chart.addHistogramSeries({priceFormat:{type:"volume"}, priceScaleId:"vol", lastValueVisible:false, priceLineVisible:false});
+  chart.priceScale("vol").applyOptions({scaleMargins:{top:0.85, bottom:0}});
+  e200s = chart.addLineSeries({color:css("--ema200"), lineWidth:1, priceLineVisible:false, lastValueVisible:false, crosshairMarkerVisible:false});
+  e50s = chart.addLineSeries({color:css("--ema50"), lineWidth:1, priceLineVisible:false, lastValueVisible:false, crosshairMarkerVisible:false});
+  cs = chart.addCandlestickSeries({upColor:css("--long"), downColor:css("--short"), borderVisible:false, wickUpColor:css("--long"), wickDownColor:css("--short")});
+}
+function emaSeries(k,p){ if(k.length<p) return []; const e = ema(k.map(x=>x.close),p); return e.map((v,i)=>({time:k[i+p-1].time, value:v})); }
+function drawChart(r){
+  if(!chart) return;
+  if(!r || r.error){ $("chartmsg").textContent = r ? "" : "الفريق يحلل…"; return; }
+  $("chartmsg").textContent = "";
+  const k = r.candles[tf], dec = decimals(r.price), LS = LightweightCharts.LineStyle;
+  const pf = {type:"price", precision:dec, minMove:Math.pow(10,-dec)};
+  [cs,e50s,e200s].forEach(s => s.applyOptions({priceFormat:pf}));
+  cs.setData(k.map(({time,open,high,low,close})=>({time,open,high,low,close})));
+  vs.setData(k.map(x=>({time:x.time, value:x.volume, color: x.close>=x.open ? css("--long-bg") : css("--short-bg")})));
+  e50s.setData(emaSeries(k,50)); e200s.setData(emaSeries(k,200));
+  plines.forEach(l => cs.removePriceLine(l)); plines = [];
+  const line = (price,color,title,style,width=1) => plines.push(cs.createPriceLine({price,color,lineWidth:width,lineStyle:style,axisLabelVisible:true,title}));
+  const lastT = k[k.length-1].time;
+  if(r.stop!=null){
+    line(r.price, css("--entry"), "ENTRY", LS.Solid, 2);
+    line(r.action==="LONG" ? r.entry_zone[0] : r.entry_zone[1], css("--entry"), "ZONE", LS.Dotted);
+    line(r.stop, css("--short"), "STOP", LS.Dashed, 2);
+    r.targets.forEach((t,i) => line(t, css("--long"), "TP"+(i+1), LS.Dashed));
+    cs.setMarkers([{time:lastT, position:r.action==="LONG"?"belowBar":"aboveBar", color:r.action==="LONG"?css("--long"):css("--short"),
+      shape:r.action==="LONG"?"arrowUp":"arrowDown", text:r.action==="LONG"?"BUY":"SELL"}]);
+  } else cs.setMarkers([{time:lastT, position:"aboveBar", color:css("--flat"), shape:"circle", text:"WAIT"}]);
+  chart.timeScale().setVisibleLogicalRange({from:k.length-120, to:k.length+6});
+}
+function renderBoard(r, revealed){
+  const base = (active||"").replace(/USDT$/,"");
+  if(!r || r.error){
+    $("bh").innerHTML = `<span class="live"><i></i>LIVE</span><div class="pair">${esc(base)} <small>/ USDT</small></div>`;
+    $("signal").className = "signal"; $("signal").innerHTML = r && r.error ? `<div class="err" style="padding:0">${esc(r.error)}</div>` : `<div class="strength">الفريق يحلل…</div>`;
+    $("levels").innerHTML = ""; $("bf").innerHTML = ""; drawChart(r); return;
+  }
+  const ch = r.t24.chg;
+  $("bh").innerHTML = `<span class="live"><i></i>LIVE</span>
+    <div class="pair">${esc(base)} <small>/ USDT · Perpetual</small></div>
+    <div class="lp num ${ch>=0?"up":"down"}">${fmt(r.price)}</div>
+    <div class="kv"><span>تغيّر 24س</span><b class="num ${ch>=0?"up":"down"}">${sgn(ch)}%</b></div>
+    <div class="kv"><span>أعلى / أدنى 24س</span><b class="num">${fmt(r.t24.high,r.price)} / ${fmt(r.t24.low,r.price)}</b></div>
+    <div class="kv"><span>حجم 24س</span><b class="num">${big(r.t24.vol)} $</b></div>
+    <div class="tf" role="group" aria-label="الفريم"><button data-tf="1h" class="${tf==="1h"?"on":""}">1H</button><button data-tf="4h" class="${tf==="4h"?"on":""}">4H</button></div>`;
+  $("bh").querySelectorAll("[data-tf]").forEach(b => b.onclick = () => { tf = b.dataset.tf; renderBoard(r, true); });
+  if(!revealed){ $("signal").className = "signal"; $("signal").innerHTML = `<div class="strength">بانتظار قرار المدير <span class="typing"><i></i><i></i><i></i></span></div>`; $("levels").innerHTML=""; $("bf").innerHTML=""; drawChart({...r, stop:null, action:"NO TRADE"}); return; }
+  const a = cls(r.action), filled = Math.round(Math.min(1,r.confidence)*5);
+  const ic = r.action==="LONG" ? I.up : r.action==="SHORT" ? I.down : I.wait;
+  $("signal").className = "signal " + a;
+  $("signal").innerHTML = `<div class="sigbig"><div class="ic">${ic}</div><div><div class="w">${ACTION[r.action]}</div><div class="en">${ACTION_EN[r.action]} · ${esc(r.symbol)}</div></div></div>
+    <div class="strength"><span>قوة الإشارة</span><span class="bars">${[0,1,2,3,4].map(i=>`<i class="${i<filled?"f":""}"></i>`).join("")}</span><span class="num">${r.confidence.toFixed(2)}</span></div>
+    <div class="facts"><div class="kv"><span>حجم المركز</span><b class="num">${pct(r.risk.position_pct,0)}</b></div>
+      <div class="kv"><span>عائد/مخاطرة</span><b class="num">1:${CFG.TARGETS_R[CFG.TARGETS_R.length-1]}</b></div></div>`;
+  const dist = v => pct(Math.abs(v/r.price-1));
+  if(r.stop!=null){
+    const tile = (c,label,val,sub) => `<div class="lvl ${c}"><small><i></i>${label}</small><b class="num">${val}</b><span class="num">${sub}</span></div>`;
+    $("levels").innerHTML = `<div class="levels">
+      ${tile("sl","وقف الخسارة",fmt(r.stop,r.price),`−1R · ${dist(r.stop)}`)}
+      ${tile("zn","منطقة الدخول",`${fmt(r.entry_zone[0],r.price)} – ${fmt(r.entry_zone[1],r.price)}`,"أمر ليمت")}
+      ${tile("en","الدخول",fmt(r.price),"ماركت الآن")}
+      ${r.targets.map((t,i)=>tile("tp",`الهدف ${i+1}`,fmt(t,r.price),`+${CFG.TARGETS_R[i]}R · ${dist(t)}`)).join("")}</div>`;
+  } else {
+    $("levels").innerHTML = `<div class="nolevels">${r.risk.veto ? "إدارة المخاطر رفضت الدخول — ما فيه مستويات." : "الإشارة ضعيفة أو الفريق مختلف — الأفضل الانتظار."}</div>`;
+  }
+  $("bf").innerHTML = `<span>المخاطرة لكل صفقة: <b class="num">1%</b> من رأس المال</span><span>Funding: <b class="num">${pct(r.desk.funding,4)}</b></span>
+    <span class="legend"><span style="color:var(--entry)"><i class="solid"></i>دخول</span><span style="color:var(--short)"><i></i>ستوب</span><span style="color:var(--long)"><i></i>أهداف</span><span style="color:var(--ema50)"><i class="solid"></i>EMA50</span><span style="color:var(--ema200)"><i class="solid"></i>EMA200</span></span>`;
+  drawChart(r);
+}
+
+/* ---------- orchestration ---------- */
+let boardRevealed = true;
+function renderAll(){
+  if(!symbols.includes(active)) active = symbols[0] || null;
+  renderCoins();
+  const r = data[active];
+  ["data","tech","deriv","risk"].forEach(k => office(k, r));
+  ceoOffice(r); renderBoard(r, boardRevealed);
+}
+async function meeting(list, quiet=false){
+  const isActive = !quiet && list.includes(active);
+  $("go").disabled = true; $("clock").classList.add("busy"); $("status").textContent = "الاجتماع شغال…";
+  if(isActive){ boardRevealed = false; ["data","tech","deriv","risk","ceo"].forEach(k => phase[k] = "working"); renderAll(); }
+  const res = await Promise.all(list.map(safeAnalyze));
+  res.forEach(r => data[r.symbol] = r);
+  if(isActive){
+    const r = data[active], gap = REDUCED ? 0 : 450;
+    phase.data = "done"; renderAll(); await sleep(gap);
+    phase.tech = "done"; phase.deriv = "done"; renderAll(); await sleep(gap);
+    phase.risk = r && !r.error && r.risk.veto ? "veto" : "done"; renderAll(); await sleep(gap);
+    phase.ceo = "done"; boardRevealed = true; renderAll();
+    $("board").classList.remove("flash"); void $("board").offsetWidth; $("board").classList.add("flash");
+  } else renderAll();
+  const ok = res.some(r => !r.error);
+  $("status").textContent = ok ? "آخر اجتماع " + new Date().toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"}) : "تعذّر الاتصال بـ Binance";
+  $("go").disabled = false; $("clock").classList.remove("busy");
+}
+function schedule(){ clearInterval(timer); if($("auto").checked) timer = setInterval(() => meeting(symbols, true), 60000); }
+$("go").onclick = () => meeting(symbols);
+$("auto").onchange = schedule;
+buildChart(); renderAll(); meeting(symbols); schedule();
+</script>
+</body>
+</html>

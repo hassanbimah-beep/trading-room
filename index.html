@@ -185,6 +185,15 @@ button{cursor:pointer}
 .lvl.en,.lvl.zn{background:var(--entry-bg);border-color:rgba(91,140,255,.22)} .lvl.en small,.lvl.zn small{color:var(--entry)} .lvl.en b{color:var(--entry)}
 .lvl.zn b{font-size:13.5px;color:var(--text)}
 .lvl.tp{background:var(--long-bg);border-color:rgba(22,211,154,.18)} .lvl.tp small{color:var(--long)} .lvl.tp b{color:var(--long)}
+.lockinfo{display:flex;flex-direction:column;gap:5px;font-size:12px}
+.lockt{color:var(--muted)}
+.drift{font-size:11.5px;color:var(--work)}
+.newbtn{margin-inline-start:auto;background:var(--tint);border:1px solid var(--line);color:var(--text);font-weight:600}
+.newbtn:hover{background:rgba(255,255,255,.08)}
+.lvl.hit{position:relative}
+.lvl.tp.hit{background:rgba(22,211,154,.22);border-color:var(--long);box-shadow:0 0 18px rgba(22,211,154,.25)}
+.lvl.sl.hit{background:rgba(255,77,106,.22);border-color:var(--short);box-shadow:0 0 18px rgba(255,77,106,.25)}
+.lvl.hit span{font-weight:700;color:var(--text)}
 .nolevels{margin:14px;padding:14px;border-radius:12px;background:var(--flat-bg);color:var(--muted);text-align:center}
 .bf{display:flex;flex-wrap:wrap;gap:8px 22px;padding:12px 18px;border-top:1px solid var(--line);font-size:12px;color:var(--muted);background:rgba(255,255,255,.012)}
 .bf b{color:var(--text);font-weight:600}
@@ -302,7 +311,11 @@ function renderCoins(){
     let p = "", c = "", tag = '<span class="tag NOTRADE">…</span>';
     if(r && r.error) tag = '<span class="tag SHORT">خطأ</span>';
     else if(r){ p = fmt(r.price); const ch = r.t24.chg; c = `<span class="num ${ch>=0?"up":"down"}">${sgn(ch)}%</span>`;
-      tag = `<span class="tag ${cls(r.action)}">${ACTION[r.action]}</span>`; }
+      const L = ensureLock(r);
+      if(L){ const P = progress(L, r);
+        tag = P.sl ? '<span class="tag SHORT">ستوب ✗</span>' : P.hits[2] ? '<span class="tag LONG">هدف 3 ✓</span>'
+          : `<span class="tag ${cls(L.action)}">🔒 ${ACTION[L.action]}${P.hits[0] ? " · TP" + (P.hits[1]?2:1) + " ✓" : ""}</span>`; }
+      else tag = `<span class="tag ${cls(r.action)}">${ACTION[r.action]}</span>`; }
     return `<div class="coin ${s===active?"on":""}" data-s="${esc(s)}" role="button" tabindex="0">
       <div><div class="s">${esc(base)}<small>/USDT</small></div><div class="p num">${p} ${c}</div></div>${tag}
       <button class="x" data-x="${esc(s)}" aria-label="إزالة ${esc(s)}">×</button></div>`;
@@ -310,7 +323,7 @@ function renderCoins(){
 }
 $("coins").addEventListener("click", e => {
   const x = e.target.closest("[data-x]");
-  if(x){ symbols = symbols.filter(s => s !== x.dataset.x); delete data[x.dataset.x]; if(active === x.dataset.x) active = symbols[0]; save(); renderAll(); return; }
+  if(x){ symbols = symbols.filter(s => s !== x.dataset.x); delete data[x.dataset.x]; delete LOCKS[x.dataset.x]; saveLocks(); if(active === x.dataset.x) active = symbols[0]; save(); renderAll(); return; }
   const c = e.target.closest(".coin"); if(c){ active = c.dataset.s; save(); renderAll(); }
 });
 $("coins").addEventListener("keydown", e => { if(e.key==="Enter"){ const c=e.target.closest(".coin"); if(c){ active=c.dataset.s; save(); renderAll(); } } });
@@ -420,13 +433,14 @@ function drawChart(r){
   e50s.setData(emaSeries(k,50)); e200s.setData(emaSeries(k,200));
   plines.forEach(l => cs.removePriceLine(l)); plines = [];
   const line = (price,color,title,style,width=1) => plines.push(cs.createPriceLine({price,color,lineWidth:width,lineStyle:style,axisLabelVisible:true,title}));
-  const lastT = k[k.length-1].time;
+  const lastT = k[k.length-1].time, span = tf==="1h" ? 3600 : 14400;
+  const markT = r.lockAt ? ((k.find(x => x.time + span > r.lockAt) || k[k.length-1]).time) : lastT;
   if(r.stop!=null){
-    line(r.price, css("--entry"), "ENTRY", LS.Solid, 2);
+    line(r.entry ?? r.price, css("--entry"), "ENTRY", LS.Solid, 2);
     line(r.action==="LONG" ? r.entry_zone[0] : r.entry_zone[1], css("--entry"), "ZONE", LS.Dotted);
     line(r.stop, css("--short"), "STOP", LS.Dashed, 2);
     r.targets.forEach((t,i) => line(t, css("--long"), "TP"+(i+1), LS.Dashed));
-    cs.setMarkers([{time:lastT, position:r.action==="LONG"?"belowBar":"aboveBar", color:r.action==="LONG"?css("--long"):css("--short"),
+    cs.setMarkers([{time:markT, position:r.action==="LONG"?"belowBar":"aboveBar", color:r.action==="LONG"?css("--long"):css("--short"),
       shape:r.action==="LONG"?"arrowUp":"arrowDown", text:r.action==="LONG"?"BUY":"SELL"}]);
   } else cs.setMarkers([{time:lastT, position:"aboveBar", color:css("--flat"), shape:"circle", text:"WAIT"}]);
   chart.timeScale().setVisibleLogicalRange({from:k.length-120, to:k.length+6});
@@ -448,27 +462,65 @@ function renderBoard(r, revealed){
     <div class="tf" role="group" aria-label="الفريم"><button data-tf="1h" class="${tf==="1h"?"on":""}">1H</button><button data-tf="4h" class="${tf==="4h"?"on":""}">4H</button></div>`;
   $("bh").querySelectorAll("[data-tf]").forEach(b => b.onclick = () => { tf = b.dataset.tf; renderBoard(r, true); });
   if(!revealed){ $("signal").className = "signal"; $("signal").innerHTML = `<div class="strength">بانتظار قرار المدير <span class="typing"><i></i><i></i><i></i></span></div>`; $("levels").innerHTML=""; $("bf").innerHTML=""; drawChart({...r, stop:null, action:"NO TRADE"}); return; }
-  const a = cls(r.action), filled = Math.round(Math.min(1,r.confidence)*5);
-  const ic = r.action==="LONG" ? I.up : r.action==="SHORT" ? I.down : I.wait;
-  $("signal").className = "signal " + a;
-  $("signal").innerHTML = `<div class="sigbig"><div class="ic">${ic}</div><div><div class="w">${ACTION[r.action]}</div><div class="en">${ACTION_EN[r.action]} · ${esc(r.symbol)}</div></div></div>
-    <div class="strength"><span>قوة الإشارة</span><span class="bars">${[0,1,2,3,4].map(i=>`<i class="${i<filled?"f":""}"></i>`).join("")}</span><span class="num">${r.confidence.toFixed(2)}</span></div>
-    <div class="facts"><div class="kv"><span>حجم المركز</span><b class="num">${pct(r.risk.position_pct,0)}</b></div>
-      <div class="kv"><span>عائد/مخاطرة</span><b class="num">1:${CFG.TARGETS_R[CFG.TARGETS_R.length-1]}</b></div></div>`;
-  const dist = v => pct(Math.abs(v/r.price-1));
-  if(r.stop!=null){
-    const tile = (c,label,val,sub) => `<div class="lvl ${c}"><small><i></i>${label}</small><b class="num">${val}</b><span class="num">${sub}</span></div>`;
-    $("levels").innerHTML = `<div class="levels">
-      ${tile("sl","وقف الخسارة",fmt(r.stop,r.price),`−1R · ${dist(r.stop)}`)}
-      ${tile("zn","منطقة الدخول",`${fmt(r.entry_zone[0],r.price)} – ${fmt(r.entry_zone[1],r.price)}`,"أمر ليمت")}
-      ${tile("en","الدخول",fmt(r.price),"ماركت الآن")}
-      ${r.targets.map((t,i)=>tile("tp",`الهدف ${i+1}`,fmt(t,r.price),`+${CFG.TARGETS_R[i]}R · ${dist(t)}`)).join("")}</div>`;
-  } else {
+  const L = ensureLock(r);
+  if(!L){
+    $("signal").className = "signal NOTRADE";
+    $("signal").innerHTML = `<div class="sigbig"><div class="ic">${I.wait}</div><div><div class="w">${ACTION[r.action]}</div><div class="en">WAIT · ${esc(r.symbol)}</div></div></div>
+      <div class="strength">ما فيه صفقة مثبتة — أول ما الفريق يعطي شراء أو بيع، تثبت المستويات هنا.</div>`;
     $("levels").innerHTML = `<div class="nolevels">${r.risk.veto ? "إدارة المخاطر رفضت الدخول — ما فيه مستويات." : "الإشارة ضعيفة أو الفريق مختلف — الأفضل الانتظار."}</div>`;
+  } else {
+    const P = progress(L, r), a = cls(L.action), filled = Math.round(Math.min(1,L.conf)*5);
+    const ic = L.action==="LONG" ? I.up : I.down;
+    const when = new Date(L.at*1000).toLocaleString("en-GB",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"});
+    const status = P.sl ? `<span class="tag SHORT">انتهت: انضرب الستوب${P.hits[0] ? " (بعد الهدف " + (P.hits[1]?2:1) + ")" : ""}</span>`
+      : P.hits[2] ? `<span class="tag LONG">انتهت: تحقق الهدف 3 ✓</span>`
+      : `<span class="tag ${P.pnl>=0?"LONG":"SHORT"}">مفتوحة · <span class="num">${P.pnl>=0?"+":""}${(P.pnl*100).toFixed(2)}%</span> من الدخول</span>`;
+    const differs = r.action !== L.action ? `<div class="drift">تحليل الفريق الحين: <b>${ACTION[r.action]}</b> — البورد باقي على الصفقة المثبتة.</div>` : "";
+    $("signal").className = "signal " + a;
+    $("signal").innerHTML = `<div class="sigbig"><div class="ic">${ic}</div><div><div class="w">${ACTION[L.action]}</div><div class="en">${ACTION_EN[L.action]} · ${esc(r.symbol)}</div></div></div>
+      <div class="lockinfo"><span class="lockt">🔒 مثبتة من <span class="num">${when}</span></span>${status}${differs}</div>
+      <div class="strength"><span>قوة الإشارة</span><span class="bars">${[0,1,2,3,4].map(i=>`<i class="${i<filled?"f":""}"></i>`).join("")}</span><span class="num">${L.conf.toFixed(2)}</span></div>
+      <button class="btn newbtn" id="newAnalysis">تحليل جديد</button>`;
+    $("newAnalysis").onclick = () => { delete LOCKS[r.symbol]; saveLocks(); meeting([r.symbol]); };
+    const dist = v => pct(Math.abs(v/L.entry-1));
+    const tile = (c,label,val,sub,hit) => `<div class="lvl ${c}${hit?" hit":""}"><small><i></i>${label}${hit ? (c==="sl" ? " ✗" : " ✓") : ""}</small><b class="num">${val}</b><span class="num">${hit ? (c==="sl" ? "انضرب" : "تحقق") : sub}</span></div>`;
+    $("levels").innerHTML = `<div class="levels">
+      ${tile("sl","وقف الخسارة",fmt(L.stop,L.entry),`−1R · ${dist(L.stop)}`,P.sl)}
+      ${tile("zn","منطقة الدخول",`${fmt(L.zone[0],L.entry)} – ${fmt(L.zone[1],L.entry)}`,"أمر ليمت")}
+      ${tile("en","الدخول",fmt(L.entry),"سعر الإشارة")}
+      ${L.targets.map((t,i)=>tile("tp",`الهدف ${i+1}`,fmt(t,L.entry),`+${CFG.TARGETS_R[i]}R · ${dist(t)}`,P.hits[i])).join("")}</div>`;
+    r = {...r, action:L.action, entry:L.entry, entry_zone:L.zone, stop:L.stop, targets:L.targets, lockAt:L.at};
   }
   $("bf").innerHTML = `<span>المخاطرة لكل صفقة: <b class="num">1%</b> من رأس المال</span><span>Funding: <b class="num">${pct(r.desk.funding,4)}</b></span>
     <span class="legend"><span style="color:var(--entry)"><i class="solid"></i>دخول</span><span style="color:var(--short)"><i></i>ستوب</span><span style="color:var(--long)"><i></i>أهداف</span><span style="color:var(--ema50)"><i class="solid"></i>EMA50</span><span style="color:var(--ema200)"><i class="solid"></i>EMA200</span></span>`;
   drawChart(r);
+}
+
+/* ---------- locked trades: levels freeze when the signal appears ---------- */
+let LOCKS = {};
+try{ LOCKS = JSON.parse(localStorage.getItem("locks") || "{}") || {}; }catch(e){}
+const saveLocks = () => { try{ localStorage.setItem("locks", JSON.stringify(LOCKS)); }catch(e){} };
+function ensureLock(r){
+  if(!r || r.error) return null;
+  let L = LOCKS[r.symbol];
+  if(!L && (r.action === "LONG" || r.action === "SHORT")){
+    L = {action:r.action, entry:r.price, zone:r.entry_zone, stop:r.stop, targets:r.targets, at:Math.floor(Date.now()/1000), conf:r.confidence};
+    LOCKS[r.symbol] = L; saveLocks();
+  }
+  return L || null;
+}
+function progress(L, r){
+  // walk the 1h candles after the signal's hour, then the live price; stop is checked first (conservative)
+  const long = L.action === "LONG", hits = [false,false,false]; let sl = false;
+  const from = Math.floor(L.at/3600)*3600;
+  const check = (hi, lo) => {
+    if(sl || hits[2]) return;
+    if(long ? lo <= L.stop : hi >= L.stop){ sl = true; return; }
+    L.targets.forEach((t,i) => { if(long ? hi >= t : lo <= t) hits[i] = true; });
+  };
+  r.candles["1h"].filter(k => k.time > from).forEach(k => check(k.high, k.low));
+  check(r.price, r.price);
+  return {hits, sl, closed: sl || hits[2], pnl: (long ? 1 : -1) * (r.price/L.entry - 1)};
 }
 
 /* ---------- orchestration ---------- */
@@ -485,7 +537,7 @@ async function meeting(list, quiet=false){
   $("go").disabled = true; $("clock").classList.add("busy"); $("status").textContent = "الاجتماع شغال…";
   if(isActive){ boardRevealed = false; ["data","tech","deriv","risk","ceo"].forEach(k => phase[k] = "working"); renderAll(); }
   const res = await Promise.all(list.map(safeAnalyze));
-  res.forEach(r => data[r.symbol] = r);
+  res.forEach(r => { data[r.symbol] = r; ensureLock(r); });
   if(isActive){
     const r = data[active], gap = REDUCED ? 0 : 450;
     phase.data = "done"; renderAll(); await sleep(gap);

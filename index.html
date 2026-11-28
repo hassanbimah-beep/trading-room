@@ -185,6 +185,7 @@ button{cursor:pointer}
 .lvl.en,.lvl.zn{background:var(--entry-bg);border-color:rgba(91,140,255,.22)} .lvl.en small,.lvl.zn small{color:var(--entry)} .lvl.en b{color:var(--entry)}
 .lvl.zn b{font-size:13.5px;color:var(--text)}
 .lvl.tp{background:var(--long-bg);border-color:rgba(22,211,154,.18)} .lvl.tp small{color:var(--long)} .lvl.tp b{color:var(--long)}
+.bh .live.off{color:var(--faint)} .bh .live.off i{background:var(--faint);animation:none}
 .lockinfo{display:flex;flex-direction:column;gap:5px;font-size:12px}
 .lockt{color:var(--muted)}
 .drift{font-size:11.5px;color:var(--work)}
@@ -443,19 +444,20 @@ function drawChart(r){
     cs.setMarkers([{time:markT, position:r.action==="LONG"?"belowBar":"aboveBar", color:r.action==="LONG"?css("--long"):css("--short"),
       shape:r.action==="LONG"?"arrowUp":"arrowDown", text:r.action==="LONG"?"BUY":"SELL"}]);
   } else cs.setMarkers([{time:lastT, position:"aboveBar", color:css("--flat"), shape:"circle", text:"WAIT"}]);
-  chart.timeScale().setVisibleLogicalRange({from:k.length-120, to:k.length+6});
+  const viewKey = r.symbol + tf;                       // only re-frame when coin/timeframe changes, so your zoom survives refreshes
+  if(chart._viewKey !== viewKey){ chart._viewKey = viewKey; chart.timeScale().setVisibleLogicalRange({from:k.length-120, to:k.length+6}); }
 }
 function renderBoard(r, revealed){
   const base = (active||"").replace(/USDT$/,"");
   if(!r || r.error){
-    $("bh").innerHTML = `<span class="live"><i></i>LIVE</span><div class="pair">${esc(base)} <small>/ USDT</small></div>`;
+    $("bh").innerHTML = `<span class="live ${liveOn?"":"off"}"><i></i>LIVE</span><div class="pair">${esc(base)} <small>/ USDT</small></div>`;
     $("signal").className = "signal"; $("signal").innerHTML = r && r.error ? `<div class="err" style="padding:0">${esc(r.error)}</div>` : `<div class="strength">الفريق يحلل…</div>`;
     $("levels").innerHTML = ""; $("bf").innerHTML = ""; drawChart(r); return;
   }
   const ch = r.t24.chg;
-  $("bh").innerHTML = `<span class="live"><i></i>LIVE</span>
+  $("bh").innerHTML = `<span class="live ${liveOn?"":"off"}" id="liveTag"><i></i>LIVE</span>
     <div class="pair">${esc(base)} <small>/ USDT · Perpetual</small></div>
-    <div class="lp num ${ch>=0?"up":"down"}">${fmt(r.price)}</div>
+    <div class="lp num ${ch>=0?"up":"down"}" id="livePx">${fmt(r.price)}</div>
     <div class="kv"><span>تغيّر 24س</span><b class="num ${ch>=0?"up":"down"}">${sgn(ch)}%</b></div>
     <div class="kv"><span>أعلى / أدنى 24س</span><b class="num">${fmt(r.t24.high,r.price)} / ${fmt(r.t24.low,r.price)}</b></div>
     <div class="kv"><span>حجم 24س</span><b class="num">${big(r.t24.vol)} $</b></div>
@@ -474,7 +476,8 @@ function renderBoard(r, revealed){
     const when = new Date(L.at*1000).toLocaleString("en-GB",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"});
     const status = P.sl ? `<span class="tag SHORT">انتهت: انضرب الستوب${P.hits[0] ? " (بعد الهدف " + (P.hits[1]?2:1) + ")" : ""}</span>`
       : P.hits[2] ? `<span class="tag LONG">انتهت: تحقق الهدف 3 ✓</span>`
-      : `<span class="tag ${P.pnl>=0?"LONG":"SHORT"}">مفتوحة · <span class="num">${P.pnl>=0?"+":""}${(P.pnl*100).toFixed(2)}%</span> من الدخول</span>`;
+      : `<span class="tag ${P.pnl>=0?"LONG":"SHORT"}" id="livePnlTag">مفتوحة · <span class="num" id="livePnl">${P.pnl>=0?"+":""}${(P.pnl*100).toFixed(2)}%</span> من الدخول</span>`;
+    lastLiveKey = JSON.stringify([r.symbol, P.hits, P.sl]);
     const differs = r.action !== L.action ? `<div class="drift">تحليل الفريق الحين: <b>${ACTION[r.action]}</b> — البورد باقي على الصفقة المثبتة.</div>` : "";
     $("signal").className = "signal " + a;
     $("signal").innerHTML = `<div class="sigbig"><div class="ic">${ic}</div><div><div class="w">${ACTION[L.action]}</div><div class="en">${ACTION_EN[L.action]} · ${esc(r.symbol)}</div></div></div>
@@ -525,9 +528,69 @@ function progress(L, r){
 
 /* ---------- orchestration ---------- */
 let boardRevealed = true;
+/* ---------- live stream (Binance futures WebSocket, public) ---------- */
+let ws = null, wsKey = "", liveOn = false, lastLiveKey = "", liveQueued = false, wsRetry = null, wsDog = null;
+// Binance serves futures market streams under /market/; the legacy path is kept as a fallback if a socket stays silent.
+const WS_BASES = ["wss://fstream.binance.com/market/stream?streams=", "wss://fstream.binance.com/stream?streams="];
+let wsBase = 0;
+function connectLive(){
+  const streams = symbols.map(s => s.toLowerCase() + "@miniTicker");
+  if(active) streams.push(active.toLowerCase() + "@kline_1h", active.toLowerCase() + "@kline_4h");
+  const key = streams.join("/");
+  if(key === wsKey && ws && ws.readyState <= 1) return;
+  wsKey = key; clearTimeout(wsRetry); clearTimeout(wsDog);
+  if(ws){ ws.onclose = null; ws.close(); }
+  if(!streams.length) return;
+  const sock = new WebSocket(WS_BASES[wsBase] + key); ws = sock;
+  sock.onopen = () => { wsDog = setTimeout(() => { if(ws !== sock) return; setLive(false); wsBase = (wsBase + 1) % WS_BASES.length; wsKey = ""; connectLive(); }, 8000); };
+  sock.onmessage = e => {
+    if(!liveOn){ clearTimeout(wsDog); setLive(true); }
+    try{ const d = JSON.parse(e.data).data; if(d.e === "kline") onKline(d); else if(d.e === "24hrMiniTicker") onTicker(d); }catch(_){}
+  };
+  sock.onclose = () => { if(ws !== sock) return; clearTimeout(wsDog); setLive(false); wsRetry = setTimeout(() => { wsKey = ""; connectLive(); }, 3000); };
+}
+function setLive(on){ liveOn = on; const t = $("liveTag"); if(t) t.classList.toggle("off", !on); }
+function onKline(d){
+  const r = data[d.s]; if(!r || r.error || !r.candles) return;
+  const k = d.k, c = {time:k.t/1000, open:+k.o, high:+k.h, low:+k.l, close:+k.c, volume:+k.v}, arr = r.candles[k.i];
+  if(!arr) return;
+  const lastC = arr[arr.length-1];
+  if(lastC.time === c.time) arr[arr.length-1] = c;
+  else if(c.time > lastC.time){ arr.push(c); arr.shift(); }
+  else return;
+  if(k.i === "1h") r.price = c.close;
+  if(d.s === active && k.i === tf && cs){
+    cs.update({time:c.time, open:c.open, high:c.high, low:c.low, close:c.close});
+    vs.update({time:c.time, value:c.volume, color: c.close>=c.open ? css("--long-bg") : css("--short-bg")});
+  }
+  queueLive();
+}
+function onTicker(d){
+  const r = data[d.s]; if(!r || r.error || !r.t24) return;
+  r.price = +d.c; r.t24.chg = (+d.c / +d.o - 1) * 100; r.t24.high = +d.h; r.t24.low = +d.l; r.t24.vol = +d.q;
+  queueLive();
+}
+function queueLive(){ if(liveQueued) return; liveQueued = true; setTimeout(() => { liveQueued = false; liveUI(); }, 400); }
+function liveUI(){
+  // coin strip prices
+  symbols.forEach(s => {
+    const r = data[s], el = document.querySelector(`.coin[data-s="${s}"] .p`);
+    if(!r || r.error || !el || !r.t24) return;
+    el.innerHTML = `${fmt(r.price)} <span class="num ${r.t24.chg>=0?"up":"down"}">${sgn(r.t24.chg)}%</span>`;
+  });
+  const r = data[active]; if(!r || r.error || !boardRevealed) return;
+  const px = $("livePx");
+  if(px){ px.textContent = fmt(r.price); px.className = "lp num " + (r.t24.chg >= 0 ? "up" : "down"); }
+  const L = LOCKS[active]; if(!L) return;
+  const P = progress(L, r), key = JSON.stringify([r.symbol, P.hits, P.sl]);
+  if(key !== lastLiveKey){ renderAll(); return; }          // a target or the stop was just hit: redraw the board
+  const pn = $("livePnl"), tag = $("livePnlTag");
+  if(pn){ pn.textContent = (P.pnl>=0?"+":"") + (P.pnl*100).toFixed(2) + "%"; tag.className = "tag " + (P.pnl>=0 ? "LONG" : "SHORT"); }
+}
+
 function renderAll(){
   if(!symbols.includes(active)) active = symbols[0] || null;
-  renderCoins();
+  renderCoins(); connectLive();
   const r = data[active];
   ["data","tech","deriv","risk"].forEach(k => office(k, r));
   ceoOffice(r); renderBoard(r, boardRevealed);

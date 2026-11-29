@@ -203,6 +203,38 @@ button{cursor:pointer}
 .legend i{width:13px;border-top:2px dashed currentColor}
 .legend i.solid{border-top-style:solid}
 .err{padding:18px;color:var(--short)}
+/* opportunities table: every coin with its levels */
+.opsw{max-width:1640px;margin:0 auto;padding:8px max(16px,env(safe-area-inset-left,0px)) 0 max(16px,env(safe-area-inset-right,0px))}
+.ops{background:var(--room);border:1px solid var(--line);border-radius:16px;overflow:hidden}
+.ops .oh{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:12px 16px;border-bottom:1px solid var(--line)}
+.ops .oh b{font-size:14.5px}
+.ops .oh span{font-size:12px;color:var(--muted)}
+.ops .oh .cnt{margin-inline-start:auto;display:flex;gap:6px}
+.tblw{overflow-x:auto}
+.ops table{width:100%;border-collapse:collapse;font-size:12.5px;min-width:900px}
+.ops th{font-weight:500;font-size:11.5px;color:var(--faint);text-align:start;padding:8px 12px;border-bottom:1px solid var(--line);white-space:nowrap}
+.ops td{padding:9px 12px;border-bottom:1px solid var(--line);white-space:nowrap}
+.ops tr:last-child td{border-bottom:0}
+.ops tbody tr{cursor:pointer}
+.ops tbody tr:hover{background:rgba(255,255,255,.025)}
+.ops tbody tr.on{background:rgba(91,140,255,.07)}
+.ops td.sym{font-weight:700;direction:ltr;text-align:right}
+.ops td.sl{color:var(--short)} .ops td.tp{color:var(--long)} .ops td.en{color:var(--entry)}
+.ops td.hit{font-weight:700}
+.ops td .dim,.ops td.dim{color:var(--faint)}
+.sbar{display:inline-flex;align-items:center;gap:6px}
+.sbar i{display:block;width:54px;height:5px;border-radius:3px;background:rgba(255,255,255,.08);position:relative;overflow:hidden}
+.sbar i b{position:absolute;inset:0 auto 0 0;border-radius:3px}
+/* strategy */
+.strat{max-width:1640px;margin:0 auto 14px;padding:0 max(16px,env(safe-area-inset-left,0px)) 0 max(16px,env(safe-area-inset-right,0px))}
+.strat details{background:var(--room);border:1px solid var(--line);border-radius:16px;padding:0 16px}
+.strat summary{cursor:pointer;padding:13px 0;font-weight:600;font-size:14px}
+.strat summary span{font-weight:400;font-size:12px;color:var(--muted);margin-inline-start:8px}
+.strat .g{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;padding:0 0 16px}
+.strat .c{border-radius:12px;background:rgba(0,0,0,.25);border:1px solid var(--line);padding:12px 14px}
+.strat h4{margin:0 0 6px;font-size:13px}
+.strat ol,.strat ul{margin:0;padding-inline-start:18px;font-size:12.5px;color:var(--muted);display:flex;flex-direction:column;gap:3px}
+.strat b{color:var(--text);font-weight:600}
 .foot{max-width:1640px;margin:0 auto;padding:0 16px 24px;text-align:center;font-size:12px;color:var(--faint)}
 
 @keyframes blink{0%,100%{opacity:1}50%{opacity:.25}}
@@ -231,6 +263,8 @@ button{cursor:pointer}
 
 <nav class="coins" id="coins" aria-label="العملات"></nav>
 
+<div class="opsw"><section class="ops" id="ops" aria-label="فرص كل العملات"></section></div>
+
 <main class="floor">
   <section class="office ceo" id="o-ceo"></section>
 
@@ -254,6 +288,30 @@ button{cursor:pointer}
     <section class="office" id="o-risk" style="--c:var(--c-risk)"></section>
   </div>
 </main>
+<div class="strat"><details id="stratBox">
+  <summary>استراتيجية المحلل <span>تتبع الترند متعدد الفريمات مع تأكيد المؤشرات — كيف تطلع كل إشارة</span></summary>
+  <div class="g">
+    <div class="c"><h4>١. الاتجاه من فريم 4 ساعات</h4><ol>
+      <li><b>EMA50 و EMA200</b>: شراء فقط إذا السعر فوق EMA50 فوق EMA200، وبيع فقط إذا العكس.</li>
+      <li><b>ADX ≥ 20</b> يعني ترند حقيقي. تحته نخفض وزن الترند للنص.</li>
+      <li><b>هيكل السوق</b>: قمم وقيعان صاعدة (HH/HL) أو هابطة (LH/LL).</li>
+      <li><b>MACD</b> يأكد الزخم.</li></ol></div>
+    <div class="c"><h4>٢. توقيت الدخول من فريم الساعة</h4><ol>
+      <li><b>EMA9 فوق/تحت EMA21</b>: الزخم القصير بنفس الاتجاه.</li>
+      <li><b>RSI بين 40 و 58</b> في الترند الصاعد = تصحيح صحي، وهي أفضل منطقة دخول. فوق 72 ما نطارد.</li>
+      <li><b>الحجم ≥ 1.3× المتوسط</b> يأكد إن الحركة حقيقية.</li></ol></div>
+    <div class="c"><h4>٣. فلاتر الحماية</h4><ul>
+      <li><b>فلتر BTC</b>: إذا البيتكوين عكس ترند العملة تنخفض الثقة.</li>
+      <li><b>العقود</b>: Funding وتدفق OI ونسبة Long/Short (وزنها 40%).</li>
+      <li><b>القاعدة الذهبية</b>: المدير ما يدخل عكس ترند 4 ساعات أبداً.</li>
+      <li><b>فيتو المخاطر</b>: لا دخول إذا التذبذب فوق 3% بالساعة أو الـFunding متطرف.</li></ul></div>
+    <div class="c"><h4>٤. الستوب والأهداف</h4><ul>
+      <li><b>الستوب</b>: تحت قاع آخر 24 ساعة للشراء (أو فوق القمة للبيع) + 0.3 ATR، بين 1.2 و 3 ATR.</li>
+      <li><b>الأهداف</b>: TP1 = 1R، TP2 = 2R، TP3 = 3R، حيث R هي مسافة الستوب.</li>
+      <li><b>الإدارة</b>: عند TP1 خذ جزء من الربح وانقل الستوب للدخول.</li>
+      <li><b>الحجم</b>: مخاطرة 1% من رأس المال بكل صفقة.</li></ul></div>
+  </div>
+</details></div>
 <div class="foot">تحليل آلي بقواعد فنية ثابتة، وليس نصيحة مالية. العقود الآجلة بالرافعة قد تخسرك رأس مالك كاملاً — التزم بوقف الخسارة.</div>
 
 <script>
@@ -288,18 +346,18 @@ const STAFF = {
           job:"يسحب كل 60 ثانية شموع الساعة و4 ساعات، والتمويل، والعقود المفتوحة، ونسبة اللونق للشورت من Binance ويوزعها على الفريق.",
           steps:["سحب 300 شمعة ساعة","سحب 300 شمعة 4 ساعات","قراءة الـFunding","قراءة العقود المفتوحة","قراءة نسبة Long/Short"]},
   tech:  {room:"مكتب التحليل الفني", no:"102", name:"سارة", title:"المحللة الفنية", icon:I.tech,
-          job:"تقرأ الترند على 4 ساعات (EMA 50/200 و MACD) وتحدد التوقيت على الساعة (RSI و EMA20).",
-          steps:["حساب EMA 50 و 200","حساب MACD","حساب RSI","مقارنة السعر بـ EMA20"]},
+          job:"تحدد الاتجاه على 4 ساعات (EMA 50/200، ADX، هيكل القمم والقيعان، MACD)، وتختار توقيت الدخول على الساعة (EMA 9/21، تصحيح RSI، الحجم)، وتتأكد من اتجاه BTC.",
+          steps:["ترند EMA 50/200","قوة الترند ADX","هيكل السوق HH/HL","MACD 4h","زخم EMA 9/21","تصحيح RSI والحجم","فلتر BTC"]},
   deriv: {room:"مكتب العقود", no:"103", name:"فيصل", title:"محلل المشتقات", icon:I.deriv,
           job:"يراقب ازدحام المتداولين: نسبة التمويل، تدفق الأموال في العقود المفتوحة، وهل الأغلبية لونق أو شورت.",
           steps:["تحليل الـFunding","تتبع العقود المفتوحة","قياس ازدحام المراكز"]},
   risk:  {room:"مكتب إدارة المخاطر", no:"104", name:"ريم", title:"مديرة المخاطر", icon:I.risk,
-          job:"تحدد وقف الخسارة وحجم الصفقة، ولها حق الفيتو إذا السوق متذبذب أو خطر.",
-          steps:["قياس التذبذب (ATR)","حساب وقف الخسارة","حساب حجم المركز","فحص شروط الفيتو"]},
+          job:"تحط وقف الخسارة تحت آخر قاع (أو فوق آخر قمة) بحدود الـATR، وتحسب حجم الصفقة، ولها حق الفيتو إذا السوق متذبذب أو خطر.",
+          steps:["قياس التذبذب (ATR)","تحديد قاع وقمة 24 ساعة","حساب وقف الخسارة","حساب حجم المركز","فحص شروط الفيتو"]},
   ceo:   {room:"المكتب التنفيذي", no:"200", name:"خالد", title:"المدير التنفيذي (CEO)", icon:I.ceo},
 };
 
-const DEFAULT = ["BTCUSDT","ETHUSDT","SOLUSDT","BNBUSDT","XRPUSDT","DOGEUSDT"];
+const DEFAULT = ["BTCUSDT","ETHUSDT","SOLUSDT","BNBUSDT","XRPUSDT","DOGEUSDT","ADAUSDT","AVAXUSDT","LINKUSDT","SUIUSDT"];
 let symbols = DEFAULT.slice(), data = {}, active = null, tf = "1h", timer = null, phase = {}; // phase[office] = idle|working|done|veto
 try{ const s = JSON.parse(localStorage.getItem("watch")||"null"); if(Array.isArray(s) && s.length) symbols = s; }catch(e){}
 try{ active = localStorage.getItem("active"); }catch(e){}
@@ -389,7 +447,7 @@ function ceoOffice(r){
       return `<div class="vote"><span>${o.role} <span style="color:var(--faint)">×${Math.round(w*100)}%</span></span><span class="num ${v>=0?"up":"down"}">${sgn(v)}</span>
         <div class="bar"><i style="left:${left}%;width:${width}%;background:${col}"></i></div></div>`;
     }).join("") + `<div class="vote" style="font-weight:600"><span>المجموع (حد الدخول ±${CFG.ENTRY_THRESHOLD})</span><span class="num ${r.score>=0?"up":"down"}">${sgn(r.score)}</span></div>`;
-    const why = r.risk.veto ? "إدارة المخاطر استخدمت الفيتو، فما فيه دخول." :
+    const why = r.risk.veto ? "إدارة المخاطر استخدمت الفيتو، فما فيه دخول." : r.note ? r.note :
       r.action==="NO TRADE" ? "المجموع ما وصل حد الدخول أو المحللين مختلفين — ننتظر." :
       `الفريق متفق والمجموع تجاوز الحد، وإدارة المخاطر وافقت.`;
     const ic = r.action==="LONG" ? I.up : r.action==="SHORT" ? I.down : I.wait;
@@ -469,7 +527,7 @@ function renderBoard(r, revealed){
     $("signal").className = "signal NOTRADE";
     $("signal").innerHTML = `<div class="sigbig"><div class="ic">${I.wait}</div><div><div class="w">${ACTION[r.action]}</div><div class="en">WAIT · ${esc(r.symbol)}</div></div></div>
       <div class="strength">ما فيه صفقة مثبتة — أول ما الفريق يعطي شراء أو بيع، تثبت المستويات هنا.</div>`;
-    $("levels").innerHTML = `<div class="nolevels">${r.risk.veto ? "إدارة المخاطر رفضت الدخول — ما فيه مستويات." : "الإشارة ضعيفة أو الفريق مختلف — الأفضل الانتظار."}</div>`;
+    $("levels").innerHTML = `<div class="nolevels">${r.risk.veto ? "إدارة المخاطر رفضت الدخول — ما فيه مستويات." : r.note ? esc(r.note) : "الإشارة ضعيفة أو الفريق مختلف — الأفضل الانتظار."}</div>`;
   } else {
     const P = progress(L, r), a = cls(L.action), filled = Math.round(Math.min(1,L.conf)*5);
     const ic = L.action==="LONG" ? I.up : I.down;
@@ -498,6 +556,48 @@ function renderBoard(r, revealed){
     <span class="legend"><span style="color:var(--entry)"><i class="solid"></i>دخول</span><span style="color:var(--short)"><i></i>ستوب</span><span style="color:var(--long)"><i></i>أهداف</span><span style="color:var(--ema50)"><i class="solid"></i>EMA50</span><span style="color:var(--ema200)"><i class="solid"></i>EMA200</span></span>`;
   drawChart(r);
 }
+
+/* ---------- opportunities table: all coins, their side, entry, stop and targets ---------- */
+function renderOps(){
+  const rows = symbols.map(s => {
+    const r = data[s], L = ensureLock(r), P = L ? progress(L, r) : null;
+    const rank = !r ? 3 : r.error ? 4 : L ? (P.closed ? 1 : 0) : 2;
+    return {s, r, L, P, rank, conf: L ? L.conf : r && !r.error ? r.confidence : 0};
+  }).sort((a,b) => a.rank - b.rank || b.conf - a.conf);
+  const open = rows.filter(x => x.rank === 0), longs = open.filter(x => x.L.action === "LONG").length;
+  const strength = c => { const v = Math.min(1, c), col = v >= 0.6 ? "var(--long)" : v >= 0.35 ? "var(--work)" : "var(--flat)";
+    return `<span class="sbar"><i><b style="width:${v*100}%;background:${col}"></b></i><span class="num">${Math.round(v*100)}</span></span>`; };
+  const body = rows.map(({s, r, L, P}) => {
+    const base = esc(s.replace(/USDT$/,"")), on = s === active ? " on" : "";
+    if(!r) return `<tr class="${on}" data-s="${esc(s)}"><td class="sym">${base}</td><td colspan="9" class="dim">الفريق يحلل…</td></tr>`;
+    if(r.error) return `<tr class="${on}" data-s="${esc(s)}"><td class="sym">${base}</td><td colspan="9" class="down">${esc(r.error)}</td></tr>`;
+    const px = `<td class="num" data-px="${esc(s)}">${fmt(r.price)}</td>`;
+    if(!L){
+      const why = r.risk.veto ? "فيتو المخاطر" : r.note ? "عكس ترند 4h" : r.trend === 0 ? "ترند غير واضح" : "إشارة ضعيفة";
+      return `<tr class="${on}" data-s="${esc(s)}"><td class="sym">${base}</td>${px}<td><span class="tag NOTRADE">انتظار</span></td>
+        <td class="dim" colspan="5">— ${why}</td><td>${strength(r.confidence)}</td><td class="dim">لا صفقة</td></tr>`;
+    }
+    const d = v => `<span class="dim"> ${pct(Math.abs(v/L.entry-1),1)}</span>`;
+    const st = P.sl ? '<span class="tag SHORT">انضرب الستوب</span>' : P.hits[2] ? '<span class="tag LONG">تحقق TP3 ✓</span>'
+      : `<span class="num ${P.pnl>=0?"up":"down"}">${P.pnl>=0?"+":""}${(P.pnl*100).toFixed(2)}%</span>${P.hits[0] ? ` <span class="tag LONG">TP${P.hits[1]?2:1} ✓</span>` : ""}`;
+    return `<tr class="${on}" data-s="${esc(s)}"><td class="sym">${base}</td>${px}
+      <td><span class="tag ${cls(L.action)}">${ACTION[L.action]}</span></td>
+      <td class="num en">${fmt(L.entry)}</td>
+      <td class="num sl${P.sl?" hit":""}">${fmt(L.stop,L.entry)}${P.sl?" ✗":""}${d(L.stop)}</td>
+      ${L.targets.map((t,i) => `<td class="num tp${P.hits[i]?" hit":""}">${fmt(t,L.entry)}${P.hits[i]?" ✓":""}</td>`).join("")}
+      <td>${strength(L.conf)}</td><td>${st}</td></tr>`;
+  }).join("");
+  $("ops").innerHTML = `<div class="oh"><b>فرص كل العملات</b><span>صفقات مفتوحة: <b class="num">${open.length}</b> · شراء <b class="num up">${longs}</b> · بيع <b class="num down">${open.length-longs}</b></span>
+      <span class="cnt"><button class="btn" id="stratBtn" type="button">الاستراتيجية</button></span></div>
+    <div class="tblw"><table><thead><tr><th>العملة</th><th>السعر</th><th>القرار</th><th>الدخول</th><th>وقف الخسارة</th><th>الهدف 1</th><th>الهدف 2</th><th>الهدف 3</th><th>القوة</th><th>الحالة</th></tr></thead>
+    <tbody>${body}</tbody></table></div>`;
+  $("stratBtn").onclick = () => { const b = $("stratBox"); b.open = true; b.scrollIntoView({behavior: REDUCED ? "auto" : "smooth", block:"start"}); };
+}
+$("ops").addEventListener("click", e => {
+  const tr = e.target.closest("tr[data-s]"); if(!tr) return;
+  active = tr.dataset.s; save(); renderAll();
+  $("board").scrollIntoView({behavior: REDUCED ? "auto" : "smooth", block:"start"});
+});
 
 /* ---------- locked trades: levels freeze when the signal appears ---------- */
 let LOCKS = {};
@@ -577,6 +677,8 @@ function liveUI(){
     const r = data[s], el = document.querySelector(`.coin[data-s="${s}"] .p`);
     if(!r || r.error || !el || !r.t24) return;
     el.innerHTML = `${fmt(r.price)} <span class="num ${r.t24.chg>=0?"up":"down"}">${sgn(r.t24.chg)}%</span>`;
+    const tp = document.querySelector(`#ops [data-px="${s}"]`); if(tp) tp.textContent = fmt(r.price);
+    const L = LOCKS[s]; if(L && s !== active){ const P = progress(L, r); if(P.closed !== !!L._closed){ L._closed = P.closed; renderOps(); } }
   });
   const r = data[active]; if(!r || r.error || !boardRevealed) return;
   const px = $("livePx");
@@ -590,7 +692,7 @@ function liveUI(){
 
 function renderAll(){
   if(!symbols.includes(active)) active = symbols[0] || null;
-  renderCoins(); connectLive();
+  renderCoins(); renderOps(); connectLive();
   const r = data[active];
   ["data","tech","deriv","risk"].forEach(k => office(k, r));
   ceoOffice(r); renderBoard(r, boardRevealed);

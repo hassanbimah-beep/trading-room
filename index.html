@@ -289,25 +289,26 @@ button{cursor:pointer}
   </div>
 </main>
 <div class="strat"><details id="stratBox">
-  <summary>استراتيجية المحلل <span>تتبع الترند متعدد الفريمات مع تأكيد المؤشرات — كيف تطلع كل إشارة</span></summary>
+  <summary>استراتيجية المحلل <span>تدفق الأوامر + توزيع حجم التداول حسب السعر (Volume Profile) — كيف تطلع كل إشارة</span></summary>
   <div class="g">
-    <div class="c"><h4>١. الاتجاه من فريم 4 ساعات</h4><ol>
-      <li><b>EMA50 و EMA200</b>: شراء فقط إذا السعر فوق EMA50 فوق EMA200، وبيع فقط إذا العكس.</li>
-      <li><b>ADX ≥ 20</b> يعني ترند حقيقي. تحته نخفض وزن الترند للنص.</li>
-      <li><b>هيكل السوق</b>: قمم وقيعان صاعدة (HH/HL) أو هابطة (LH/LL).</li>
-      <li><b>MACD</b> يأكد الزخم.</li></ol></div>
-    <div class="c"><h4>٢. توقيت الدخول من فريم الساعة</h4><ol>
-      <li><b>EMA9 فوق/تحت EMA21</b>: الزخم القصير بنفس الاتجاه.</li>
-      <li><b>RSI بين 40 و 58</b> في الترند الصاعد = تصحيح صحي، وهي أفضل منطقة دخول. فوق 72 ما نطارد.</li>
-      <li><b>الحجم ≥ 1.3× المتوسط</b> يأكد إن الحركة حقيقية.</li></ol></div>
+    <div class="c"><h4>١. الاتجاه: تدفق الأوامر (Order Flow)</h4><ol>
+      <li><b>كسر الهيكل BOS على 4 ساعات</b>: إغلاق فوق آخر قمة = تدفق صاعد، وإغلاق تحت آخر قاع = تدفق هابط.</li>
+      <li><b>المستوى المحمي</b>: القاع (أو القمة) اللي انطلق منه الكسر. إذا السعر كسره، التدفق فشل وما ندخل.</li>
+      <li><b>تدفق فعّال</b>: إذا شمعة الكسر حجمها ≥ 1.3× المتوسط، الكسر أقوى.</li>
+      <li><b>تأكيد الساعة</b>: BOS على فريم الساعة بنفس اتجاه 4 ساعات.</li></ol></div>
+    <div class="c"><h4>٢. الدخول: بروفايل الحجم (آخر 5 أيام)</h4><ol>
+      <li><b>POC</b>: السعر اللي انتداول عنده أكبر حجم. <b>VAH / VAL</b>: حدود منطقة القيمة (70% من الحجم).</li>
+      <li><b>شراء</b>: تدفق صاعد والسعر بين VAL و POC (منطقة خصم)، أو قبول فوق VAH (اختراق).</li>
+      <li><b>بيع</b>: تدفق هابط والسعر بين POC و VAH (منطقة غلاء)، أو قبول تحت VAL.</li>
+      <li><b>ما نطارد</b>: إذا السعر بعيد عن القيمة أكثر من 1.5 ATR.</li></ol></div>
     <div class="c"><h4>٣. فلاتر الحماية</h4><ul>
-      <li><b>فلتر BTC</b>: إذا البيتكوين عكس ترند العملة تنخفض الثقة.</li>
+      <li><b>فلتر BTC</b>: إذا البيتكوين عكس تدفق العملة تنخفض الثقة.</li>
       <li><b>العقود</b>: Funding وتدفق OI ونسبة Long/Short (وزنها 40%).</li>
-      <li><b>القاعدة الذهبية</b>: المدير ما يدخل عكس ترند 4 ساعات أبداً.</li>
+      <li><b>القاعدة الذهبية</b>: المدير ما يدخل عكس تدفق 4 ساعات، ولا يدخل بدون BOS مؤكد.</li>
       <li><b>فيتو المخاطر</b>: لا دخول إذا التذبذب فوق 3% بالساعة أو الـFunding متطرف.</li></ul></div>
     <div class="c"><h4>٤. الستوب والأهداف</h4><ul>
-      <li><b>الستوب</b>: تحت قاع آخر 24 ساعة للشراء (أو فوق القمة للبيع) + 0.3 ATR، بين 1.2 و 3 ATR.</li>
-      <li><b>الأهداف</b>: TP1 = 1R، TP2 = 2R، TP3 = 3R، حيث R هي مسافة الستوب.</li>
+      <li><b>الستوب</b>: تحت VAL للشراء (أو فوق VAH للبيع) + 0.3 ATR. إذا السعر خارج القيمة: خلف قاع/قمة آخر 24 ساعة. بين 1.2 و 3 ATR.</li>
+      <li><b>الأهداف</b>: مستويات البروفايل والهيكل الجاية (POC، VAH/VAL، أطراف البروفايل، مستوى BOS)، وكل هدف ≥ 1R.</li>
       <li><b>الإدارة</b>: عند TP1 خذ جزء من الربح وانقل الستوب للدخول.</li>
       <li><b>الحجم</b>: مخاطرة 1% من رأس المال بكل صفقة.</li></ul></div>
   </div>
@@ -346,14 +347,14 @@ const STAFF = {
           job:"يسحب كل 60 ثانية شموع الساعة و4 ساعات، والتمويل، والعقود المفتوحة، ونسبة اللونق للشورت من Binance ويوزعها على الفريق.",
           steps:["سحب 300 شمعة ساعة","سحب 300 شمعة 4 ساعات","قراءة الـFunding","قراءة العقود المفتوحة","قراءة نسبة Long/Short"]},
   tech:  {room:"مكتب التحليل الفني", no:"102", name:"سارة", title:"المحللة الفنية", icon:I.tech,
-          job:"تحدد الاتجاه على 4 ساعات (EMA 50/200، ADX، هيكل القمم والقيعان، MACD)، وتختار توقيت الدخول على الساعة (EMA 9/21، تصحيح RSI، الحجم)، وتتأكد من اتجاه BTC.",
-          steps:["ترند EMA 50/200","قوة الترند ADX","هيكل السوق HH/HL","MACD 4h","زخم EMA 9/21","تصحيح RSI والحجم","فلتر BTC"]},
+          job:"تقرأ تدفق الأوامر (كسر الهيكل BOS والمستوى المحمي) على 4 ساعات وتأكده على الساعة، وتحدد مناطق الدخول من بروفايل الحجم (POC، VAH، VAL)، وتتأكد من اتجاه BTC.",
+          steps:["تدفق أوامر 4h (BOS)","فعالية الكسر بالحجم","تأكيد تدفق 1h","بناء بروفايل الحجم","موقع السعر من القيمة","فلتر BTC"]},
   deriv: {room:"مكتب العقود", no:"103", name:"فيصل", title:"محلل المشتقات", icon:I.deriv,
           job:"يراقب ازدحام المتداولين: نسبة التمويل، تدفق الأموال في العقود المفتوحة، وهل الأغلبية لونق أو شورت.",
           steps:["تحليل الـFunding","تتبع العقود المفتوحة","قياس ازدحام المراكز"]},
   risk:  {room:"مكتب إدارة المخاطر", no:"104", name:"ريم", title:"مديرة المخاطر", icon:I.risk,
-          job:"تحط وقف الخسارة تحت آخر قاع (أو فوق آخر قمة) بحدود الـATR، وتحسب حجم الصفقة، ولها حق الفيتو إذا السوق متذبذب أو خطر.",
-          steps:["قياس التذبذب (ATR)","تحديد قاع وقمة 24 ساعة","حساب وقف الخسارة","حساب حجم المركز","فحص شروط الفيتو"]},
+          job:"تحط وقف الخسارة خلف حد منطقة القيمة (VAL للشراء، VAH للبيع) بحدود الـATR، وتحسب حجم الصفقة، ولها حق الفيتو إذا السوق متذبذب أو خطر.",
+          steps:["قياس التذبذب (ATR)","تحديد حدود القيمة","حساب وقف الخسارة","حساب حجم المركز","فحص شروط الفيتو"]},
   ceo:   {room:"المكتب التنفيذي", no:"200", name:"خالد", title:"المدير التنفيذي (CEO)", icon:I.ceo},
 };
 
@@ -460,7 +461,7 @@ function ceoOffice(r){
 }
 
 /* ---------- board ---------- */
-let chart=null, cs=null, vs=null, e50s=null, e200s=null, plines=[];
+let chart=null, cs=null, vs=null, plines=[];
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 function buildChart(){
   if(!window.LightweightCharts){ $("chartmsg").textContent = "تعذّر تحميل مكتبة الشارت — تأكد من الإنترنت"; return; }
@@ -475,23 +476,20 @@ function buildChart(){
   });
   vs = chart.addHistogramSeries({priceFormat:{type:"volume"}, priceScaleId:"vol", lastValueVisible:false, priceLineVisible:false});
   chart.priceScale("vol").applyOptions({scaleMargins:{top:0.85, bottom:0}});
-  e200s = chart.addLineSeries({color:css("--ema200"), lineWidth:1, priceLineVisible:false, lastValueVisible:false, crosshairMarkerVisible:false});
-  e50s = chart.addLineSeries({color:css("--ema50"), lineWidth:1, priceLineVisible:false, lastValueVisible:false, crosshairMarkerVisible:false});
   cs = chart.addCandlestickSeries({upColor:css("--long"), downColor:css("--short"), borderVisible:false, wickUpColor:css("--long"), wickDownColor:css("--short")});
 }
-function emaSeries(k,p){ if(k.length<p) return []; const e = ema(k.map(x=>x.close),p); return e.map((v,i)=>({time:k[i+p-1].time, value:v})); }
 function drawChart(r){
   if(!chart) return;
   if(!r || r.error){ $("chartmsg").textContent = r ? "" : "الفريق يحلل…"; return; }
   $("chartmsg").textContent = "";
   const k = r.candles[tf], dec = decimals(r.price), LS = LightweightCharts.LineStyle;
   const pf = {type:"price", precision:dec, minMove:Math.pow(10,-dec)};
-  [cs,e50s,e200s].forEach(s => s.applyOptions({priceFormat:pf}));
+  cs.applyOptions({priceFormat:pf});
   cs.setData(k.map(({time,open,high,low,close})=>({time,open,high,low,close})));
   vs.setData(k.map(x=>({time:x.time, value:x.volume, color: x.close>=x.open ? css("--long-bg") : css("--short-bg")})));
-  e50s.setData(emaSeries(k,50)); e200s.setData(emaSeries(k,200));
   plines.forEach(l => cs.removePriceLine(l)); plines = [];
   const line = (price,color,title,style,width=1) => plines.push(cs.createPriceLine({price,color,lineWidth:width,lineStyle:style,axisLabelVisible:true,title}));
+  if(r.vp){ line(r.vp.poc, css("--ema50"), "POC", LS.Solid, 2); line(r.vp.vah, css("--ema200"), "VAH", LS.Dotted); line(r.vp.val, css("--ema200"), "VAL", LS.Dotted); }
   const lastT = k[k.length-1].time, span = tf==="1h" ? 3600 : 14400;
   const markT = r.lockAt ? ((k.find(x => x.time + span > r.lockAt) || k[k.length-1]).time) : lastT;
   if(r.stop!=null){
@@ -549,11 +547,11 @@ function renderBoard(r, revealed){
       ${tile("sl","وقف الخسارة",fmt(L.stop,L.entry),`−1R · ${dist(L.stop)}`,P.sl)}
       ${tile("zn","منطقة الدخول",`${fmt(L.zone[0],L.entry)} – ${fmt(L.zone[1],L.entry)}`,"أمر ليمت")}
       ${tile("en","الدخول",fmt(L.entry),"سعر الإشارة")}
-      ${L.targets.map((t,i)=>tile("tp",`الهدف ${i+1}`,fmt(t,L.entry),`+${CFG.TARGETS_R[i]}R · ${dist(t)}`,P.hits[i])).join("")}</div>`;
+      ${L.targets.map((t,i)=>tile("tp",`الهدف ${i+1}`,fmt(t,L.entry),`+${(Math.abs(t-L.entry)/Math.abs(L.entry-L.stop)).toFixed(1)}R · ${dist(t)}`,P.hits[i])).join("")}</div>`;
     r = {...r, action:L.action, entry:L.entry, entry_zone:L.zone, stop:L.stop, targets:L.targets, lockAt:L.at};
   }
   $("bf").innerHTML = `<span>المخاطرة لكل صفقة: <b class="num">1%</b> من رأس المال</span><span>Funding: <b class="num">${pct(r.desk.funding,4)}</b></span>
-    <span class="legend"><span style="color:var(--entry)"><i class="solid"></i>دخول</span><span style="color:var(--short)"><i></i>ستوب</span><span style="color:var(--long)"><i></i>أهداف</span><span style="color:var(--ema50)"><i class="solid"></i>EMA50</span><span style="color:var(--ema200)"><i class="solid"></i>EMA200</span></span>`;
+    <span class="legend"><span style="color:var(--entry)"><i class="solid"></i>دخول</span><span style="color:var(--short)"><i></i>ستوب</span><span style="color:var(--long)"><i></i>أهداف</span><span style="color:var(--ema50)"><i class="solid"></i>POC</span><span style="color:var(--ema200)"><i></i>VAH / VAL</span></span>`;
   drawChart(r);
 }
 
@@ -573,7 +571,7 @@ function renderOps(){
     if(r.error) return `<tr class="${on}" data-s="${esc(s)}"><td class="sym">${base}</td><td colspan="9" class="down">${esc(r.error)}</td></tr>`;
     const px = `<td class="num" data-px="${esc(s)}">${fmt(r.price)}</td>`;
     if(!L){
-      const why = r.risk.veto ? "فيتو المخاطر" : r.note ? "عكس ترند 4h" : r.trend === 0 ? "ترند غير واضح" : "إشارة ضعيفة";
+      const why = r.risk.veto ? "فيتو المخاطر" : r.trend === 0 ? "ما فيه BOS على 4h" : r.note ? "عكس تدفق 4h" : "إشارة ضعيفة";
       return `<tr class="${on}" data-s="${esc(s)}"><td class="sym">${base}</td>${px}<td><span class="tag NOTRADE">انتظار</span></td>
         <td class="dim" colspan="5">— ${why}</td><td>${strength(r.confidence)}</td><td class="dim">لا صفقة</td></tr>`;
     }

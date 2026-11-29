@@ -1,6 +1,7 @@
 /* ===== Team engine (browser port of firm/agents.py — keep both in sync) =====
    Strategy: Order Flow + Volume Profile.
    4h order flow (break of structure, protected swing) decides the direction, 1h order flow confirms it,
+   15m/5m order flow times the entry (no trade until 15m breaks the same way),
    and the 1h volume profile (POC / VAH / VAL of the last 5 days) decides where to enter: buy at a
    discount inside value in an up-flow, sell at a premium in a down-flow. BTC is a regime filter and the
    CEO never trades against the 4h flow. Stops sit behind the value-area edge; targets are the next
@@ -32,15 +33,15 @@ function btcTrend(){
 async function snapshot(symbol){
   const kl = async iv => (await getJSON("/fapi/v1/klines", {symbol, interval: iv, limit: 300}))
     .map(k => ({time: Math.floor(k[0]/1000), open:+k[1], high:+k[2], low:+k[3], close:+k[4], volume:+k[5]}));
-  const [k1h, k4h, prem, oiH, ls, t24, btc] = await Promise.all([
-    kl("1h"), kl("4h"),
+  const [k1h, k4h, k15, k5, prem, oiH, ls, t24, btc] = await Promise.all([
+    kl("1h"), kl("4h"), kl("15m"), kl("5m"),
     getJSON("/fapi/v1/premiumIndex", {symbol}),
     getJSON("/futures/data/openInterestHist", {symbol, period: "1h", limit: 25}),
     getJSON("/futures/data/globalLongShortAccountRatio", {symbol, period: "1h", limit: 1}),
     getJSON("/fapi/v1/ticker/24hr", {symbol}),
     symbol === "BTCUSDT" ? null : btcTrend(),
   ]);
-  return {symbol, k1h, k4h, btc,
+  return {symbol, k1h, k4h, k15, k5, btc,
     funding: {funding_rate: +prem.lastFundingRate, mark_price: +prem.markPrice},
     oi: oiH.map(x => +x.sumOpenInterest),
     ls_ratio: ls.length ? +ls[ls.length-1].longShortRatio : null,
@@ -128,32 +129,40 @@ function technicalAnalyst(s){
   }
   // 2) Order Flow on 1h = timing confirmation
   const f1 = orderFlow(s.k1h);
-  if(f1.bias && f1.bias === trend){ sc += 0.2*trend; R.push(`③ تدفق 1h يوافق: BOS ${f1.bias>0?"صاعد":"هابط"} قبل ${f1.ago} ساعة`); }
+  if(f1.bias && f1.bias === trend){ sc += 0.15*trend; R.push(`③ تدفق 1h يوافق: BOS ${f1.bias>0?"صاعد":"هابط"} قبل ${f1.ago} ساعة`); }
   else if(f1.bias && trend){ sc += 0.05*f1.bias; R.push(`③ تدفق 1h عكس الاتجاه (تصحيح) — ننتظر BOS 1h بنفس اتجاه 4h`); }
   else { sc += 0.1*f1.bias; R.push(`③ تدفق 1h ${f1.bias>0?"صاعد":f1.bias<0?"هابط":"بدون كسر واضح"}`); }
-  // 3) Volume Profile (last 5 days of 1h) = where to enter
+  // 3) Entry timing on 15m + 5m: the short-term flow has to turn back in the 4h direction
+  const f15 = orderFlow(s.k15), f5 = orderFlow(s.k5), dir = trend || f1.bias;
+  const tl = (f, m) => f.bias ? `${f.bias>0?"صاعد":"هابط"} (BOS قبل ${f.ago*m} دقيقة)` : "بدون كسر واضح";
+  if(dir){
+    sc += 0.1*f15.bias + 0.1*f5.bias;
+    const ok15 = f15.bias === dir, ok5 = f5.bias === dir;
+    R.push(`④ توقيت الدخول: 15m ${tl(f15,15)} · 5m ${tl(f5,5)} — ${ok15 && ok5 ? "الفريمات الصغيرة تأكد، الدخول الحين" : ok15 ? "15m يأكد، وننتظر BOS على 5m للتأكيد النهائي" : "ننتظر BOS على 15m بنفس الاتجاه قبل الدخول"}`);
+  } else R.push(`④ توقيت الدخول: 15m ${tl(f15,15)} · 5m ${tl(f5,5)}`);
+  // 4) Volume Profile (last 5 days of 1h) = where to enter
   const vp = volumeProfile(s.k1h), accepted = (lvl, dir) => s.k1h.slice(-3,-1).every(x => dir>0 ? x.close>lvl : x.close<lvl);
-  R.push(`④ بروفايل الحجم (5 أيام): POC ${fmtN(vp.poc)} · VAH ${fmtN(vp.vah)} · VAL ${fmtN(vp.val)}`);
+  R.push(`⑤ بروفايل الحجم (5 أيام): POC ${fmtN(vp.poc)} · VAH ${fmtN(vp.vah)} · VAL ${fmtN(vp.val)}`);
   const side = trend || f1.bias;
   if(side > 0){
-    if(price <= vp.poc && price >= vp.val - 0.5*a1){ sc += 0.3; R.push("⑤ السعر بمنطقة الخصم (بين VAL و POC) مع تدفق صاعد — أفضل منطقة شراء"); }
-    else if(price > vp.vah && accepted(vp.vah, 1)){ sc += price - vp.vah > 1.5*a1 ? 0.05 : 0.2; R.push(`⑤ قبول فوق VAH — اختراق للقيمة${price - vp.vah > 1.5*a1 ? " لكن السعر بعيد، لا تطارد" : ""}`); }
-    else if(price > vp.vah){ sc -= 0.1; R.push("⑤ السعر فوق VAH بدون قبول — منطقة غالية، ننتظر رجوع"); }
-    else if(price < vp.val){ sc -= 0.15; R.push("⑤ السعر تحت VAL — خارج القيمة لتحت، الشراء خطر"); }
-    else { sc += 0.1; R.push("⑤ السعر بين POC و VAH — مقبول، والأفضل الدخول قرب POC"); }
+    if(price <= vp.poc && price >= vp.val - 0.5*a1){ sc += 0.3; R.push("⑥ السعر بمنطقة الخصم (بين VAL و POC) مع تدفق صاعد — أفضل منطقة شراء"); }
+    else if(price > vp.vah && accepted(vp.vah, 1)){ sc += price - vp.vah > 1.5*a1 ? 0.05 : 0.2; R.push(`⑥ قبول فوق VAH — اختراق للقيمة${price - vp.vah > 1.5*a1 ? " لكن السعر بعيد، لا تطارد" : ""}`); }
+    else if(price > vp.vah){ sc -= 0.1; R.push("⑥ السعر فوق VAH بدون قبول — منطقة غالية، ننتظر رجوع"); }
+    else if(price < vp.val){ sc -= 0.15; R.push("⑥ السعر تحت VAL — خارج القيمة لتحت، الشراء خطر"); }
+    else { sc += 0.1; R.push("⑥ السعر بين POC و VAH — مقبول، والأفضل الدخول قرب POC"); }
   } else if(side < 0){
-    if(price >= vp.poc && price <= vp.vah + 0.5*a1){ sc -= 0.3; R.push("⑤ السعر بمنطقة الغلاء (بين POC و VAH) مع تدفق هابط — أفضل منطقة بيع"); }
-    else if(price < vp.val && accepted(vp.val, -1)){ sc -= vp.val - price > 1.5*a1 ? 0.05 : 0.2; R.push(`⑤ قبول تحت VAL — كسر للقيمة لتحت${vp.val - price > 1.5*a1 ? " لكن السعر بعيد، لا تطارد" : ""}`); }
-    else if(price < vp.val){ sc += 0.1; R.push("⑤ السعر تحت VAL بدون قبول — رخيص، ننتظر ارتداد"); }
-    else if(price > vp.vah){ sc += 0.15; R.push("⑤ السعر فوق VAH — خارج القيمة لفوق، البيع خطر"); }
-    else { sc -= 0.1; R.push("⑤ السعر بين VAL و POC — مقبول، والأفضل البيع قرب POC"); }
-  } else R.push("⑤ ما فيه اتجاه للتدفق — البروفايل وحده ما يكفي");
+    if(price >= vp.poc && price <= vp.vah + 0.5*a1){ sc -= 0.3; R.push("⑥ السعر بمنطقة الغلاء (بين POC و VAH) مع تدفق هابط — أفضل منطقة بيع"); }
+    else if(price < vp.val && accepted(vp.val, -1)){ sc -= vp.val - price > 1.5*a1 ? 0.05 : 0.2; R.push(`⑥ قبول تحت VAL — كسر للقيمة لتحت${vp.val - price > 1.5*a1 ? " لكن السعر بعيد، لا تطارد" : ""}`); }
+    else if(price < vp.val){ sc += 0.1; R.push("⑥ السعر تحت VAL بدون قبول — رخيص، ننتظر ارتداد"); }
+    else if(price > vp.vah){ sc += 0.15; R.push("⑥ السعر فوق VAH — خارج القيمة لفوق، البيع خطر"); }
+    else { sc -= 0.1; R.push("⑥ السعر بين VAL و POC — مقبول، والأفضل البيع قرب POC"); }
+  } else R.push("⑥ ما فيه اتجاه للتدفق — البروفايل وحده ما يكفي");
   // 4) market regime
   if(s.btc != null){
-    if(s.btc && trend && s.btc !== trend){ sc -= 0.15*trend; R.push(`⑥ BTC ${s.btc>0?"صاعد":"هابط"} عكس تدفق العملة — نخفّض الثقة`); }
-    else R.push(`⑥ BTC ${s.btc>0?"صاعد":s.btc<0?"هابط":"محايد"}${s.btc && s.btc===trend ? " — يدعم الاتجاه" : ""}`);
+    if(s.btc && trend && s.btc !== trend){ sc -= 0.15*trend; R.push(`⑦ BTC ${s.btc>0?"صاعد":"هابط"} عكس تدفق العملة — نخفّض الثقة`); }
+    else R.push(`⑦ BTC ${s.btc>0?"صاعد":s.btc<0?"هابط":"محايد"}${s.btc && s.btc===trend ? " — يدعم الاتجاه" : ""}`);
   }
-  return {role:"المحلل الفني", score:clamp(sc), reasons:R, trend, vp, flow4:f4, flow1:f1};
+  return {role:"المحلل الفني", score:clamp(sc), reasons:R, trend, vp, flow4:f4, flow1:f1, flow15:f15, flow5:f5};
 }
 const fmtN = p => p==null ? "—" : (+p).toLocaleString("en-US", {maximumSignificantDigits:6, useGrouping:false});
 function derivativesAnalyst(s){
@@ -207,6 +216,8 @@ function ceoDecide(price, ops, risk){
   if(action==="LONG" && trend<0){ action="NO TRADE"; note="الإشارة شراء لكن تدفق الأوامر على 4 ساعات هابط — ما نعاكس التدفق."; }
   if(action==="SHORT" && trend>0){ action="NO TRADE"; note="الإشارة بيع لكن تدفق الأوامر على 4 ساعات صاعد — ما نعاكس التدفق."; }
   if(action!=="NO TRADE" && !trend){ action="NO TRADE"; note="ما فيه كسر هيكل (BOS) واضح على 4 ساعات — ننتظر تدفق أوامر مؤكد."; }
+  // timing gate: the 15m flow must already point the same way as the trade (no entries into a 15m counter-move)
+  if(action!=="NO TRADE" && t.flow15.bias !== trend){ action="NO TRADE"; note=`الاتجاه ${trend>0?"شراء":"بيع"} لكن فريم 15 دقيقة لسه ما كسر بنفس الاتجاه — ننتظر BOS على 15m للدخول.`; }
   const side = {LONG:1, SHORT:-1}[action] || 0;
   if(!side) return {action, total, note, stop:null, targets:[], zone:null};
   const d = side>0 ? risk.stop_long : risk.stop_short, Rp = price*d;
@@ -230,6 +241,6 @@ async function analyze(symbol){
     opinions: ops.map(o=>({role:o.role, score:Math.round(o.score*100)/100, reasons:o.reasons})), risk,
     desk:{funding:s.funding.funding_rate, mark:s.funding.mark_price, ls_ratio:s.ls_ratio, btc:s.btc,
       oi_change: oi.length>1 && oi[0] ? (last(oi)-oi[0])/oi[0] : null, candles_1h:s.k1h.length, candles_4h:s.k4h.length},
-    t24:s.t24, candles:{"1h":s.k1h, "4h":s.k4h}};
+    t24:s.t24, candles:{"1h":s.k1h, "4h":s.k4h, "15m":s.k15, "5m":s.k5}};
 }
 const safeAnalyze = s => analyze(s).catch(e => ({symbol:s, error: e.message}));

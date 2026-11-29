@@ -362,6 +362,7 @@ const DEFAULT = ["BTCUSDT","ETHUSDT","SOLUSDT","BNBUSDT","XRPUSDT","DOGEUSDT","A
 let symbols = DEFAULT.slice(), data = {}, active = null, tf = "1h", timer = null, phase = {}; // phase[office] = idle|working|done|veto
 try{ const s = JSON.parse(localStorage.getItem("watch")||"null"); if(Array.isArray(s) && s.length) symbols = s; }catch(e){}
 try{ active = localStorage.getItem("active"); }catch(e){}
+try{ const t = localStorage.getItem("tf"); if(["1m","5m","15m","1h","4h"].includes(t)) tf = t; }catch(e){}
 const save = () => { try{ localStorage.setItem("watch", JSON.stringify(symbols)); localStorage.setItem("active", active||""); }catch(e){} };
 
 /* ---------- coin strip ---------- */
@@ -478,9 +479,23 @@ function buildChart(){
   chart.priceScale("vol").applyOptions({scaleMargins:{top:0.85, bottom:0}});
   cs = chart.addCandlestickSeries({upColor:css("--long"), downColor:css("--short"), borderVisible:false, wickUpColor:css("--long"), wickDownColor:css("--short")});
 }
+/* chart timeframes: 1h/4h come with the analysis; the short ones are fetched on demand for the active coin */
+const TFS = ["1m","5m","15m","1h","4h"], TF_SEC = {"1m":60, "5m":300, "15m":900, "1h":3600, "4h":14400};
+let lastDrawn = null, tfLoading = "";
+async function loadTf(r){
+  const key = r.symbol + tf; if(tfLoading === key) return; tfLoading = key;
+  try{
+    const a = await getJSON("/fapi/v1/klines", {symbol:r.symbol, interval:tf, limit:500});
+    r.candles[tf] = a.map(k => ({time: Math.floor(k[0]/1000), open:+k[1], high:+k[2], low:+k[3], close:+k[4], volume:+k[5]}));
+  }catch(e){ $("chartmsg").textContent = "تعذّر تحميل الفريم"; }
+  tfLoading = "";
+  if(lastDrawn && lastDrawn.symbol === r.symbol && r.candles[tf]) drawChart(lastDrawn);
+}
 function drawChart(r){
   if(!chart) return;
   if(!r || r.error){ $("chartmsg").textContent = r ? "" : "الفريق يحلل…"; return; }
+  lastDrawn = r;
+  if(!r.candles[tf]){ if(chart._viewKey !== r.symbol + tf) $("chartmsg").textContent = "جاري تحميل الفريم…"; loadTf(r); return; }
   $("chartmsg").textContent = "";
   const k = r.candles[tf], dec = decimals(r.price), LS = LightweightCharts.LineStyle;
   const pf = {type:"price", precision:dec, minMove:Math.pow(10,-dec)};
@@ -490,7 +505,7 @@ function drawChart(r){
   plines.forEach(l => cs.removePriceLine(l)); plines = [];
   const line = (price,color,title,style,width=1) => plines.push(cs.createPriceLine({price,color,lineWidth:width,lineStyle:style,axisLabelVisible:true,title}));
   if(r.vp){ line(r.vp.poc, css("--ema50"), "POC", LS.Solid, 2); line(r.vp.vah, css("--ema200"), "VAH", LS.Dotted); line(r.vp.val, css("--ema200"), "VAL", LS.Dotted); }
-  const lastT = k[k.length-1].time, span = tf==="1h" ? 3600 : 14400;
+  const lastT = k[k.length-1].time, span = TF_SEC[tf];
   const markT = r.lockAt ? ((k.find(x => x.time + span > r.lockAt) || k[k.length-1]).time) : lastT;
   if(r.stop!=null){
     line(r.entry ?? r.price, css("--entry"), "ENTRY", LS.Solid, 2);
@@ -517,8 +532,8 @@ function renderBoard(r, revealed){
     <div class="kv"><span>تغيّر 24س</span><b class="num ${ch>=0?"up":"down"}">${sgn(ch)}%</b></div>
     <div class="kv"><span>أعلى / أدنى 24س</span><b class="num">${fmt(r.t24.high,r.price)} / ${fmt(r.t24.low,r.price)}</b></div>
     <div class="kv"><span>حجم 24س</span><b class="num">${big(r.t24.vol)} $</b></div>
-    <div class="tf" role="group" aria-label="الفريم"><button data-tf="1h" class="${tf==="1h"?"on":""}">1H</button><button data-tf="4h" class="${tf==="4h"?"on":""}">4H</button></div>`;
-  $("bh").querySelectorAll("[data-tf]").forEach(b => b.onclick = () => { tf = b.dataset.tf; renderBoard(r, true); });
+    <div class="tf" role="group" aria-label="الفريم">${TFS.map(x => `<button data-tf="${x}" class="${tf===x?"on":""}">${x.endsWith("h") ? x.toUpperCase() : x}</button>`).join("")}</div>`;
+  $("bh").querySelectorAll("[data-tf]").forEach(b => b.onclick = () => { tf = b.dataset.tf; try{ localStorage.setItem("tf", tf); }catch(e){} connectLive(); renderBoard(r, true); });
   if(!revealed){ $("signal").className = "signal"; $("signal").innerHTML = `<div class="strength">بانتظار قرار المدير <span class="typing"><i></i><i></i><i></i></span></div>`; $("levels").innerHTML=""; $("bf").innerHTML=""; drawChart({...r, stop:null, action:"NO TRADE"}); return; }
   const L = ensureLock(r);
   if(!L){
@@ -633,7 +648,10 @@ const WS_BASES = ["wss://fstream.binance.com/market/stream?streams=", "wss://fst
 let wsBase = 0;
 function connectLive(){
   const streams = symbols.map(s => s.toLowerCase() + "@miniTicker");
-  if(active) streams.push(active.toLowerCase() + "@kline_1h", active.toLowerCase() + "@kline_4h");
+  if(active){
+    streams.push(active.toLowerCase() + "@kline_1h", active.toLowerCase() + "@kline_4h");
+    if(tf !== "1h" && tf !== "4h") streams.push(active.toLowerCase() + "@kline_" + tf);
+  }
   const key = streams.join("/");
   if(key === wsKey && ws && ws.readyState <= 1) return;
   wsKey = key; clearTimeout(wsRetry); clearTimeout(wsDog);

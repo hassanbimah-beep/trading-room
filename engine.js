@@ -1,14 +1,16 @@
 /* ===== Team engine (browser port of firm/agents.py — keep both in sync) =====
-   Strategy: multi-timeframe trend-following with confluence.
-   4h decides the direction (EMA50/200 + ADX + market structure + MACD), 1h times the entry
-   (EMA9/21 momentum, RSI pullback, volume), BTC acts as a market-regime filter, and the CEO
-   never trades against the 4h trend. Stops sit behind the last 24h swing (bounded by ATR). */
+   Strategy: Order Flow + Volume Profile.
+   4h order flow (break of structure, protected swing) decides the direction, 1h order flow confirms it,
+   and the 1h volume profile (POC / VAH / VAL of the last 5 days) decides where to enter: buy at a
+   discount inside value in an up-flow, sell at a premium in a down-flow. BTC is a regime filter and the
+   CEO never trades against the 4h flow. Stops sit behind the value-area edge; targets are the next
+   profile/structure levels. */
 const CFG = {
   WEIGHTS: {"المحلل الفني": 0.6, "محلل العقود": 0.4},
   ENTRY_THRESHOLD: 0.35, CONFLICT_THRESHOLD: 0.5,
   RISK_PER_TRADE: 0.01, ENTRY_ZONE_ATR: 0.5, TARGETS_R: [1, 2, 3],
   STOP_BUFFER_ATR: 0.3, STOP_MIN_ATR: 1.2, STOP_MAX_ATR: 3.0, SWING_LOOKBACK: 24,
-  ADX_TREND: 20, MAX_LEVERAGE: 10, MAX_ATR_PCT: 0.03, FUNDING_EXTREME: 0.0005, LS_EXTREME: 2.0,
+  MAX_LEVERAGE: 10, MAX_ATR_PCT: 0.03, FUNDING_EXTREME: 0.0005, LS_EXTREME: 2.0,
 };
 const API = "https://fapi.binance.com";
 async function getJSON(path, params){
@@ -60,11 +62,6 @@ function rsi(c, p=14){
   for(let i=p;i<g.length;i++){ ag=(ag*(p-1)+g[i])/p; al=(al*(p-1)+l[i])/p; }
   return al===0 ? 100 : 100 - 100/(1+ag/al);
 }
-function macdHist(c){
-  let ef = ema(c,12); const es = ema(c,26); ef = ef.slice(ef.length-es.length);
-  const line = ef.map((a,i)=>a-es[i]); const sig = ema(line,9);
-  return last(line) - last(sig);
-}
 function atr(k, p=14){
   const tr=[];
   for(let i=1;i<k.length;i++){ const c=k[i], pc=k[i-1].close; tr.push(Math.max(c.high-c.low, Math.abs(c.high-pc), Math.abs(c.low-pc))); }
@@ -72,64 +69,93 @@ function atr(k, p=14){
   for(let i=p;i<tr.length;i++) a=(a*(p-1)+tr[i])/p;
   return a;
 }
-/* Wilder ADX: how strong the trend is (not its direction) */
-function adx(k, p=14){
-  const pdm=[], ndm=[], tr=[];
-  for(let i=1;i<k.length;i++){
-    const up=k[i].high-k[i-1].high, dn=k[i-1].low-k[i].low;
-    pdm.push(up>dn && up>0 ? up : 0); ndm.push(dn>up && dn>0 ? dn : 0);
-    tr.push(Math.max(k[i].high-k[i].low, Math.abs(k[i].high-k[i-1].close), Math.abs(k[i].low-k[i-1].close)));
+/* ===== Order Flow: swing pivots + Break of Structure (BOS) on closed candles =====
+   Walks the candles keeping the last confirmed swing high/low. A close beyond the swing high = bullish BOS,
+   beyond the swing low = bearish BOS. The swing that launched the last BOS is the "protected" level
+   (effective order flow); losing it means the flow failed. */
+function orderFlow(k, n=3, look=200){
+  const a = k.slice(-look-1, -1);
+  let sh=null, sl=null, bias=0, bos=null, prot=null, bosIdx=-1, lastLowBeforeBos=null, lastHighBeforeBos=null;
+  for(let i=n;i<a.length;i++){
+    const j = i-n;                                    // pivot candidate confirmed n candles later
+    if(j>=n){
+      const w = a.slice(j-n, j+n+1);
+      if(a[j].high === Math.max(...w.map(x=>x.high))) sh = {p:a[j].high, i:j};
+      if(a[j].low === Math.min(...w.map(x=>x.low))) sl = {p:a[j].low, i:j};
+    }
+    const c = a[i].close;
+    if(sh && c > sh.p && (bias<=0 || sh.p > (bos?.p ?? -Infinity))){ bias=1; bos={p:sh.p, i}; bosIdx=i; prot = sl ? sl.p : Math.min(...a.slice(Math.max(0,i-20), i+1).map(x=>x.low)); sh=null; }
+    else if(sl && c < sl.p && (bias>=0 || sl.p < (bos?.p ?? Infinity))){ bias=-1; bos={p:sl.p, i}; bosIdx=i; prot = sh ? sh.p : Math.max(...a.slice(Math.max(0,i-20), i+1).map(x=>x.high)); sl=null; }
   }
-  const smooth = a => { let s=a.slice(0,p).reduce((x,y)=>x+y,0); const o=[s]; for(let i=p;i<a.length;i++){ s=s-s/p+a[i]; o.push(s); } return o; };
-  const T=smooth(tr), P=smooth(pdm), N=smooth(ndm);
-  const dx = T.map((t,i) => { const a=P[i]/t, b=N[i]/t; return a+b===0 ? 0 : 100*Math.abs(a-b)/(a+b); });
-  let v = dx.slice(0,p).reduce((x,y)=>x+y,0)/p;
-  for(let i=p;i<dx.length;i++) v=(v*(p-1)+dx[i])/p;
-  return v;
+  const lc = last(a).close;
+  const broken = prot!=null && (bias>0 ? lc < prot : bias<0 ? lc > prot : false);   // flow failed
+  const bc = bosIdx>=0 ? a[bosIdx] : null;
+  const vAvg = bosIdx>=20 ? avg(a.slice(bosIdx-20, bosIdx).map(x=>x.volume)) : null;
+  const bosVol = bc && vAvg ? bc.volume / vAvg : null;
+  return {bias: broken ? 0 : bias, rawBias: bias, bos: bos?.p ?? null, prot, broken, bosVol, ago: bosIdx>=0 ? a.length-1-bosIdx : null};
 }
-/* Market structure from swing pivots on closed candles: 1 = HH+HL, -1 = LH+LL, 0 = mixed */
-function structure(k, n=3, look=90){
-  const a = k.slice(-look-1, -1), H=[], L=[];
-  for(let i=n;i<a.length-n;i++){
-    const w = a.slice(i-n, i+n+1);
-    if(a[i].high === Math.max(...w.map(x=>x.high))) H.push(a[i].high);
-    if(a[i].low === Math.min(...w.map(x=>x.low))) L.push(a[i].low);
+/* ===== Volume Profile: volume distributed by price over the last `look` 1h candles =====
+   POC = price with the most volume; Value Area = the 70% of volume around it (VAL..VAH). */
+function volumeProfile(k, look=120, bins=48){
+  const a = k.slice(-look);
+  const lo = Math.min(...a.map(x=>x.low)), hi = Math.max(...a.map(x=>x.high)), step = (hi-lo)/bins || 1e-9;
+  const v = new Array(bins).fill(0);
+  for(const c of a){
+    const b0 = Math.max(0, Math.floor((c.low-lo)/step)), b1 = Math.min(bins-1, Math.floor((c.high-lo)/step));
+    const share = c.volume / (b1-b0+1);
+    for(let b=b0;b<=b1;b++) v[b] += share;
   }
-  if(H.length<2 || L.length<2) return 0;
-  const hh = last(H) > H[H.length-2], hl = last(L) > L[L.length-2];
-  return hh && hl ? 1 : !hh && !hl ? -1 : 0;
+  const total = v.reduce((x,y)=>x+y,0);
+  let poc = v.indexOf(Math.max(...v)), L = poc, H = poc, acc = v[poc];
+  while(acc < total*0.7 && (L>0 || H<bins-1)){
+    const dn = L>0 ? v[L-1] : -1, up = H<bins-1 ? v[H+1] : -1;
+    if(up >= dn){ H++; acc += v[H]; } else { L--; acc += v[L]; }
+  }
+  const mid = b => lo + (b+0.5)*step;
+  return {poc: mid(poc), vah: lo + (H+1)*step, val: lo + L*step, lo, hi};
 }
 function technicalAnalyst(s){
   const R=[]; let sc=0;
-  const c4=s.k4h.map(k=>k.close), c1=s.k1h.map(k=>k.close), p4=last(c4);
-  // 1) direction on 4h
-  const e50=last(ema(c4,50)), e200=last(ema(c4,200));
-  const trend = p4>e50 && e50>e200 ? 1 : p4<e50 && e50<e200 ? -1 : 0;
-  const a = adx(s.k4h), strong = a >= CFG.ADX_TREND, tw = strong ? 1 : 0.5;
-  if(trend){ sc += 0.3*trend*tw; R.push(`① ترند 4h ${trend>0?"صاعد: السعر فوق EMA50 فوق EMA200":"هابط: السعر تحت EMA50 تحت EMA200"}`); }
-  else R.push("① ترند 4h غير واضح (المتوسطات متداخلة)");
-  R.push(`② قوة الترند ADX ${a.toFixed(1)} ${strong ? "— ترند حقيقي" : "— ضعيف، نخفّض وزن الترند للنص"}`);
-  const st = structure(s.k4h); sc += 0.15*st*tw;
-  R.push(`③ هيكل 4h: ${st>0 ? "قمم وقيعان صاعدة (HH/HL)" : st<0 ? "قمم وقيعان هابطة (LH/LL)" : "متذبذب بدون هيكل واضح"}`);
-  const h = macdHist(c4); sc += h>0 ? 0.1 : -0.1; R.push(`④ MACD 4h ${h>0?"موجب":"سالب"}`);
-  // 2) timing on 1h
-  const m = last(ema(c1,9)) > last(ema(c1,21)) ? 1 : -1; sc += 0.15*m;
-  R.push(`⑤ زخم 1h: EMA9 ${m>0?"فوق":"تحت"} EMA21`);
-  const r1 = rsi(c1), pull = trend>0 ? r1>=40 && r1<=58 : trend<0 ? r1>=42 && r1<=60 : false;
-  if(r1>72){ sc-=0.2; R.push(`⑥ RSI 1h ${r1.toFixed(0)} تشبع شرائي — لا تطارد`); }
-  else if(r1<28){ sc+=0.2; R.push(`⑥ RSI 1h ${r1.toFixed(0)} تشبع بيعي — لا تبيع بالقاع`); }
-  else if(pull){ sc += 0.1*trend; R.push(`⑥ RSI 1h ${r1.toFixed(0)} — تصحيح صحي داخل الترند (أفضل منطقة دخول)`); }
-  else { sc += r1>50 ? 0.05 : -0.05; R.push(`⑥ RSI 1h ${r1.toFixed(0)}`); }
-  const kc = s.k1h.slice(0,-1), lc = last(kc), vr = lc.volume / avg(kc.slice(-21,-1).map(k=>k.volume));
-  if(vr >= 1.3){ const d = lc.close>=lc.open ? 1 : -1; sc += 0.1*d; R.push(`⑦ حجم آخر شمعة ${vr.toFixed(1)}× المتوسط — ضغط ${d>0?"شراء":"بيع"}`); }
-  else R.push(`⑦ الحجم ${vr.toFixed(1)}× المتوسط (بدون تأكيد)`);
-  // 3) market regime
-  if(s.btc != null){
-    if(s.btc && trend && s.btc !== trend){ sc -= 0.15*trend; R.push(`⑧ BTC ${s.btc>0?"صاعد":"هابط"} عكس ترند العملة — نخفّض الثقة`); }
-    else R.push(`⑧ BTC ${s.btc>0?"صاعد":s.btc<0?"هابط":"محايد"}${s.btc && s.btc===trend ? " — يدعم الاتجاه" : ""}`);
+  const price = last(s.k1h).close, a1 = atr(s.k1h);
+  // 1) Order Flow on 4h = the direction
+  const f4 = orderFlow(s.k4h), trend = f4.bias;
+  if(f4.broken) R.push(`① تدفق أوامر 4h فشل: السعر كسر المستوى المحمي ${fmtN(f4.prot)} — ننتظر BOS جديد`);
+  else if(trend){ sc += 0.35*trend; R.push(`① تدفق أوامر 4h ${trend>0?"صاعد":"هابط"}: آخر BOS عند ${fmtN(f4.bos)}، المستوى المحمي ${fmtN(f4.prot)}`); }
+  else R.push("① تدفق أوامر 4h غير واضح (ما فيه كسر هيكل)");
+  if(f4.bosVol!=null && trend){
+    if(f4.bosVol >= 1.3){ sc += 0.1*trend; R.push(`② كسر 4h فعّال: حجم شمعة الكسر ${f4.bosVol.toFixed(1)}× المتوسط`); }
+    else R.push(`② كسر 4h بحجم ضعيف (${f4.bosVol.toFixed(1)}×) — تدفق أقل فعالية`);
   }
-  return {role:"المحلل الفني", score:clamp(sc), reasons:R, trend, adx:a};
+  // 2) Order Flow on 1h = timing confirmation
+  const f1 = orderFlow(s.k1h);
+  if(f1.bias && f1.bias === trend){ sc += 0.2*trend; R.push(`③ تدفق 1h يوافق: BOS ${f1.bias>0?"صاعد":"هابط"} قبل ${f1.ago} ساعة`); }
+  else if(f1.bias && trend){ sc += 0.05*f1.bias; R.push(`③ تدفق 1h عكس الاتجاه (تصحيح) — ننتظر BOS 1h بنفس اتجاه 4h`); }
+  else { sc += 0.1*f1.bias; R.push(`③ تدفق 1h ${f1.bias>0?"صاعد":f1.bias<0?"هابط":"بدون كسر واضح"}`); }
+  // 3) Volume Profile (last 5 days of 1h) = where to enter
+  const vp = volumeProfile(s.k1h), accepted = (lvl, dir) => s.k1h.slice(-3,-1).every(x => dir>0 ? x.close>lvl : x.close<lvl);
+  R.push(`④ بروفايل الحجم (5 أيام): POC ${fmtN(vp.poc)} · VAH ${fmtN(vp.vah)} · VAL ${fmtN(vp.val)}`);
+  const side = trend || f1.bias;
+  if(side > 0){
+    if(price <= vp.poc && price >= vp.val - 0.5*a1){ sc += 0.3; R.push("⑤ السعر بمنطقة الخصم (بين VAL و POC) مع تدفق صاعد — أفضل منطقة شراء"); }
+    else if(price > vp.vah && accepted(vp.vah, 1)){ sc += price - vp.vah > 1.5*a1 ? 0.05 : 0.2; R.push(`⑤ قبول فوق VAH — اختراق للقيمة${price - vp.vah > 1.5*a1 ? " لكن السعر بعيد، لا تطارد" : ""}`); }
+    else if(price > vp.vah){ sc -= 0.1; R.push("⑤ السعر فوق VAH بدون قبول — منطقة غالية، ننتظر رجوع"); }
+    else if(price < vp.val){ sc -= 0.15; R.push("⑤ السعر تحت VAL — خارج القيمة لتحت، الشراء خطر"); }
+    else { sc += 0.1; R.push("⑤ السعر بين POC و VAH — مقبول، والأفضل الدخول قرب POC"); }
+  } else if(side < 0){
+    if(price >= vp.poc && price <= vp.vah + 0.5*a1){ sc -= 0.3; R.push("⑤ السعر بمنطقة الغلاء (بين POC و VAH) مع تدفق هابط — أفضل منطقة بيع"); }
+    else if(price < vp.val && accepted(vp.val, -1)){ sc -= vp.val - price > 1.5*a1 ? 0.05 : 0.2; R.push(`⑤ قبول تحت VAL — كسر للقيمة لتحت${vp.val - price > 1.5*a1 ? " لكن السعر بعيد، لا تطارد" : ""}`); }
+    else if(price < vp.val){ sc += 0.1; R.push("⑤ السعر تحت VAL بدون قبول — رخيص، ننتظر ارتداد"); }
+    else if(price > vp.vah){ sc += 0.15; R.push("⑤ السعر فوق VAH — خارج القيمة لفوق، البيع خطر"); }
+    else { sc -= 0.1; R.push("⑤ السعر بين VAL و POC — مقبول، والأفضل البيع قرب POC"); }
+  } else R.push("⑤ ما فيه اتجاه للتدفق — البروفايل وحده ما يكفي");
+  // 4) market regime
+  if(s.btc != null){
+    if(s.btc && trend && s.btc !== trend){ sc -= 0.15*trend; R.push(`⑥ BTC ${s.btc>0?"صاعد":"هابط"} عكس تدفق العملة — نخفّض الثقة`); }
+    else R.push(`⑥ BTC ${s.btc>0?"صاعد":s.btc<0?"هابط":"محايد"}${s.btc && s.btc===trend ? " — يدعم الاتجاه" : ""}`);
+  }
+  return {role:"المحلل الفني", score:clamp(sc), reasons:R, trend, vp, flow4:f4, flow1:f1};
 }
+const fmtN = p => p==null ? "—" : (+p).toLocaleString("en-US", {maximumSignificantDigits:6, useGrouping:false});
 function derivativesAnalyst(s){
   const R=[]; let sc=0; const fr=s.funding.funding_rate, f=(fr*100).toFixed(3);
   if(fr>CFG.FUNDING_EXTREME){ sc-=0.4; R.push(`Funding ${f}% مرتفع جداً: اللونق مزدحم`); }
@@ -151,17 +177,19 @@ function derivativesAnalyst(s){
   }
   return {role:"محلل العقود", score:clamp(sc), reasons:R};
 }
-function riskManager(s){
-  const price=last(s.k1h).close, a=atr(s.k1h), atrPct=a/price, R=[]; let veto=false;
-  // stop behind the last swing (closed 1h candles), never tighter than 1.2 ATR or wider than 3 ATR
+function riskManager(s, tech){
+  const price=last(s.k1h).close, a=atr(s.k1h), atrPct=a/price, R=[]; let veto=false, vp = tech.vp;
+  // stop behind the value area edge (VAL for buys / VAH for sells) when price is inside value,
+  // otherwise behind the last 24h swing; never tighter than 1.2 ATR or wider than 3 ATR
   const sw = s.k1h.slice(-CFG.SWING_LOOKBACK-1, -1), lo = Math.min(...sw.map(x=>x.low)), hi = Math.max(...sw.map(x=>x.high));
+  const baseL = price > vp.val ? vp.val : lo, baseS = price < vp.vah ? vp.vah : hi;
   const fit = d => Math.max(CFG.STOP_MIN_ATR*a, Math.min(CFG.STOP_MAX_ATR*a, d)) / price;
-  const stopL = fit(price - lo + CFG.STOP_BUFFER_ATR*a), stopS = fit(hi - price + CFG.STOP_BUFFER_ATR*a);
+  const stopL = fit(price - baseL + CFG.STOP_BUFFER_ATR*a), stopS = fit(baseS - price + CFG.STOP_BUFFER_ATR*a);
   if(atrPct>CFG.MAX_ATR_PCT){ veto=true; R.push(`التذبذب عالي جداً (ATR ${(atrPct*100).toFixed(2)}% بالساعة) — لا دخول`); }
   if(Math.abs(s.funding.funding_rate)>CFG.FUNDING_EXTREME*3){ veto=true; R.push("Funding متطرف — خطر تصفية جماعية"); }
   const wide = Math.max(stopL, stopS), lev = Math.trunc(Math.max(1, Math.min(CFG.MAX_LEVERAGE, 0.5/wide)));
-  R.push(`ستوب الشراء: تحت قاع آخر ${CFG.SWING_LOOKBACK} ساعة (${(stopL*100).toFixed(2)}%)`);
-  R.push(`ستوب البيع: فوق قمة آخر ${CFG.SWING_LOOKBACK} ساعة (${(stopS*100).toFixed(2)}%)`);
+  R.push(`ستوب الشراء: تحت ${price > vp.val ? "VAL" : `قاع آخر ${CFG.SWING_LOOKBACK} ساعة`} (${(stopL*100).toFixed(2)}%)`);
+  R.push(`ستوب البيع: فوق ${price < vp.vah ? "VAH" : `قمة آخر ${CFG.SWING_LOOKBACK} ساعة`} (${(stopS*100).toFixed(2)}%)`);
   R.push(`حجم الصفقة: ${(CFG.RISK_PER_TRADE/stopL*100).toFixed(0)}% (شراء) / ${(CFG.RISK_PER_TRADE/stopS*100).toFixed(0)}% (بيع) من رأس المال — مخاطرة ${(CFG.RISK_PER_TRADE*100).toFixed(0)}%`);
   R.push(`أقصى رافعة: ${lev}x`);
   return {veto, reasons:R, atr_pct:atrPct, stop_long:stopL, stop_short:stopS, stop_pct:wide, max_leverage:lev};
@@ -175,22 +203,30 @@ function ceoDecide(price, ops, risk){
   else if(conflict && Math.abs(total)<CFG.CONFLICT_THRESHOLD) action="NO TRADE";
   else if(total>=CFG.ENTRY_THRESHOLD) action="LONG";
   else if(total<=-CFG.ENTRY_THRESHOLD) action="SHORT";
-  const trend = ops[0].trend;          // golden rule: never against the 4h trend
-  if(action==="LONG" && trend<0){ action="NO TRADE"; note="الإشارة شراء لكن ترند 4 ساعات هابط — ما نعاكس الترند."; }
-  if(action==="SHORT" && trend>0){ action="NO TRADE"; note="الإشارة بيع لكن ترند 4 ساعات صاعد — ما نعاكس الترند."; }
+  const t = ops[0], trend = t.trend;   // golden rule: never against the 4h order flow
+  if(action==="LONG" && trend<0){ action="NO TRADE"; note="الإشارة شراء لكن تدفق الأوامر على 4 ساعات هابط — ما نعاكس التدفق."; }
+  if(action==="SHORT" && trend>0){ action="NO TRADE"; note="الإشارة بيع لكن تدفق الأوامر على 4 ساعات صاعد — ما نعاكس التدفق."; }
+  if(action!=="NO TRADE" && !trend){ action="NO TRADE"; note="ما فيه كسر هيكل (BOS) واضح على 4 ساعات — ننتظر تدفق أوامر مؤكد."; }
   const side = {LONG:1, SHORT:-1}[action] || 0;
   if(!side) return {action, total, note, stop:null, targets:[], zone:null};
-  const d = side>0 ? risk.stop_long : risk.stop_short;
+  const d = side>0 ? risk.stop_long : risk.stop_short, Rp = price*d;
+  // targets: the next volume-profile / structure levels in the trade's direction (at least 1R away, 0.5R apart),
+  // topped up with R multiples when the profile has no more levels
+  const lv = [t.vp.poc, t.vp.vah, t.vp.val, t.vp.hi, t.vp.lo, t.flow4.bos].filter(x => x!=null && side*(x-price) >= Rp)
+    .sort((x,y) => side*(x-y)), targets = [];
+  for(const x of lv) if(targets.length<3 && (!targets.length || side*(x-last(targets)) >= 0.5*Rp)) targets.push(x);
+  if(!targets.length) targets.push(price + side*Rp);
+  while(targets.length<3) targets.push(last(targets) + side*Rp);
   const edge = price*(1 - side*risk.atr_pct*CFG.ENTRY_ZONE_ATR);
-  return {action, total, note, stop: price*(1-side*d), targets: CFG.TARGETS_R.map(r=>price*(1+side*d*r)),
+  return {action, total, note, stop: price*(1-side*d), targets,
           zone: [Math.min(price,edge), Math.max(price,edge)], size: CFG.RISK_PER_TRADE/d};
 }
 async function analyze(symbol){
   const s = await snapshot(symbol);
   const ops = [technicalAnalyst(s), derivativesAnalyst(s)];
-  const risk = riskManager(s), price = last(s.k1h).close, d = ceoDecide(price, ops, risk), oi = s.oi;
+  const risk = riskManager(s, ops[0]), price = last(s.k1h).close, d = ceoDecide(price, ops, risk), oi = s.oi;
   return {symbol, action:d.action, note:d.note, confidence:Math.round(Math.abs(d.total)*100)/100, score:Math.round(d.total*1000)/1000,
-    price, stop:d.stop, targets:d.targets, entry_zone:d.zone, size:d.size ?? null, trend:ops[0].trend, adx:ops[0].adx,
+    price, stop:d.stop, targets:d.targets, entry_zone:d.zone, size:d.size ?? null, trend:ops[0].trend, vp:ops[0].vp,
     opinions: ops.map(o=>({role:o.role, score:Math.round(o.score*100)/100, reasons:o.reasons})), risk,
     desk:{funding:s.funding.funding_rate, mark:s.funding.mark_price, ls_ratio:s.ls_ratio, btc:s.btc,
       oi_change: oi.length>1 && oi[0] ? (last(oi)-oi[0])/oi[0] : null, candles_1h:s.k1h.length, candles_4h:s.k4h.length},
